@@ -68,9 +68,9 @@ Override example: `LOCATION=uksouth RG=rg-kata-uks ./scripts/create-env.sh`.
 
 1. **Sessions → New cold-start session**: it takes about 30 s before the session is Ready.
 2. **Sessions → Claim from warm pool**: the session is Ready almost instantly, and the pool refills itself.
-3. **Console → Set state**: creates `secret`, `notes` and `created_at` in process memory.
+3. **Console → Add note** (a few times): notes, the background task counter and the journal live in process memory.
 4. **Hibernate**: snapshots the session to Blob storage, then deletes it (or releases its claim).
-5. **Snapshots & restore → Restore**: the new session reports the same `session id`, `pid`, `process started` and `secret`. *Read state* proves the memory survived, and the *Startup time comparison* chart compares the three provisioning paths.
+5. **Snapshots & restore → Restore**: the new session shows the same `session id`, notes and task progress. The journal records `FROZEN for Ns, then resumed - now running in pod <new pod>`. You can hibernate the restored session again, and the *Startup time comparison* chart compares the three provisioning paths.
 
 ## Security notes
 
@@ -83,7 +83,8 @@ Override example: `LOCATION=uksouth RG=rg-kata-uks ./scripts/create-env.sh`.
 ## Preview limitations and gotchas
 
 - A snapshot can be restored into **one** Sandbox (the portal disables Restore after use).
-- Restored pods that set memory limits **can't be snapshotted again** (the portal disables Snapshot on them).
+- Restored pods that set memory limits **can't be snapshotted again**. The session template therefore sets **no limits** (each Kata v2 VM gets the default 2 GiB guest), so hibernate → resume → hibernate works.
+- Kata v2 does **not** connect disk-backed volumes (PVC, emptyDir without `medium: Memory`) to the VM: their contents are copied into guest RAM at start and writes never reach the real disk. See [docs/how-it-works.md](docs/how-it-works.md#5-what-about-disks).
 - Container identity must match exactly between the source and restore pods. Warm-pool pods are created without a ServiceAccount token, so the template sets `automountServiceAccountToken: false` for every session. Otherwise restore fails with `live container identity mismatch`.
 - If Azure Policy forces `publicNetworkAccess=Disabled` on storage, the broker fails with `minting write capabilities failed`/`AuthorizationFailure`. The install script therefore always creates a Blob Private Endpoint.
 - Kata v2 nodes need the `kubernetes.azure.com/kata-vm-isolation-v2=true` label. `create-env.sh` runs `az aks update` and, if needed, a node-image upgrade.

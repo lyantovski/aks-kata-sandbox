@@ -184,7 +184,7 @@ def snapshot():
         ("msg", 2, 1, "15  PodSnapshot Ready=True; Trigger status.snapshotCreated = ps-…", False),
         ("msg", 1, 0, "16  portal sees snapshot Ready (Hibernate: now deletes the Sandbox / releases claim)", True),
     ]
-    footer = ("Measured: trigger → PodSnapshot Ready in ~4–8 s for a 1 GiB guest. Failure seen in this subscription: storage with public access disabled "
+    footer = ("Measured: trigger → PodSnapshot Ready in ~4–8 s for a 1–2 GiB guest. Failure seen in this subscription: storage with public access disabled "
               "and no Private Endpoint → broker 403 AuthorizationFailure ('minting write capabilities failed').\n"
               "Snapshots contain the VM's memory (may include secrets) - protect the storage account.")
     return sequence("2 - Snapshot sequence", "Snapshot (capture) - who does what", lanes, steps, footer, "#c0392b", 1250)

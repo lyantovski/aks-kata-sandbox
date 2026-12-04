@@ -84,6 +84,10 @@
   .toast.err { border-left-color: var(--red); }
   details summary { cursor: pointer; color: var(--muted); margin: 14px 0 8px; }
   input[type=number] { width: 64px; background: #0b1016; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; font: inherit; }
+  .sect { color: var(--muted); font-size: 11.5px; text-transform: uppercase; letter-spacing: .6px; margin: 12px 0 5px; border-top: 1px solid var(--line); padding-top: 8px; }
+  ul.notes { margin: 0; padding-left: 18px; font-size: 12.5px; }
+  .journal { font-family: var(--mono); font-size: 11.5px; max-height: 210px; overflow: auto; background: #0b1016; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
+  .journal .jfreeze { color: var(--violet); font-weight: 600; }
 </style>
 </head>
 <body>
@@ -109,9 +113,9 @@
     <ol class="steps">
       <li><b>Cold start a session.</b> <span>Sessions → “New cold-start session”. A Kata v2 micro-VM boots and the agent runtime bootstraps (~30 s simulated init). Note its time-to-ready.</span></li>
       <li><b>Claim from the warm pool.</b> <span>Sessions → “Claim from warm pool”. A pre-initialized Sandbox is handed over in seconds and the pool replenishes itself.</span></li>
-      <li><b>Build in-memory state.</b> <span>Open a session console and run code, e.g. <code>secret = random.random()</code>. State lives only in process memory inside the micro-VM.</span></li>
+      <li><b>Build in-memory state.</b> <span>Open a session console and add notes. Notes, the background task counter and the journal live only in process memory inside the micro-VM.</span></li>
       <li><b>Hibernate.</b> <span>Snapshot the session (Kata VM memory + CPU state → Azure Blob) and delete it to free capacity.</span></li>
-      <li><b>Resume from snapshot.</b> <span>Snapshots → Restore. The new Sandbox resumes the same process: same session id, PID, boot time and variables — without re-running init.</span></li>
+      <li><b>Resume from snapshot.</b> <span>Snapshots → Restore. The new Sandbox resumes the same process: same session id, notes and task progress, and the journal shows the freeze. No re-init, and it can be hibernated again.</span></li>
     </ol>
     <h2>Kubernetes nodes</h2>
     <table><thead><tr><th>Node</th><th>Pool</th><th>VM size</th><th>Runtime</th><th>Host kernel</th><th>Status</th></tr></thead><tbody id="ovNodes"></tbody></table>
@@ -155,7 +159,7 @@
 
   <!-- SNAPSHOTS -->
   <section id="snapshots">
-    <p class="lead">Pod snapshots capture the full runtime state of a Kata v2 pod (guest memory, processes) to Azure Blob storage via the snapshot broker. Restoring creates a <b>new Sandbox</b> annotated with <code>podsnapshot.aks.azure.com/restore-from</code>; the Agent Sandbox controller is authorized with the custom <code>restore</code> verb. In this preview a snapshot can be restored into one Sandbox, and restored pods with memory limits can't be snapshotted again.</p>
+    <p class="lead">Pod snapshots capture the full runtime state of a Kata v2 pod (guest memory, processes) to Azure Blob storage via the snapshot broker. Restoring creates a <b>new Sandbox</b> annotated with <code>podsnapshot.aks.azure.com/restore-from</code>; the Agent Sandbox controller is authorized with the custom <code>restore</code> verb. In this preview a snapshot can be restored into one Sandbox. Sessions set no memory limit (2 GiB guest), so a restored session can be snapshotted again (hibernate → resume → hibernate …).</p>
     <h2>Snapshot jobs</h2>
     <div id="jobs"></div>
     <h2>Pod snapshots</h2>
@@ -239,8 +243,8 @@ function renderSessions() {
   $("sessRows").innerHTML = rows.map(s => {
     const ttr = s.origin === "claimed" ? claimLatency(s.name) : s.secondsToReady;
     const can = s.ready && !s.deleting && !busy.has(s.name);
-    const snapOk = can && s.origin !== "restored";
-    const snapTitle = s.origin === "restored" ? "Restored pods with memory limits can't be snapshotted again (preview limitation)" : "";
+    const snapOk = can;
+    const snapTitle = "";
     return `<tr${selected === s.name ? ' style="background:#1a2633"' : ""}>
       <td class="mono">${esc(s.name)}${s.claim ? `<div class="muted">claim ${esc(s.claim)}</div>` : ""}${s.restoreFrom ? `<div class="muted">from ${esc(s.restoreFrom)}</div>` : ""}</td>
       <td>${originBadge(s.origin)}</td><td>${statusBadge(s)}</td><td>${secs(ttr)}</td>
@@ -331,38 +335,63 @@ function scalePool() { act("POST", "/api/warmpool/scale", { replicas: +$("poolSi
 
 // ---------- console ----------
 const SNIPPETS = {
-  "Set state": ["import random, datetime\nsecret = random.random()\ncreated_at = datetime.datetime.now().isoformat()\nnotes = ['agent step 1: analyzed repo']\nprint('secret =', secret)",
-    "Create variables in the session's memory (like an agent remembering work in progress)"],
-  "Read state": ["print('secret     =', secret)\nprint('created_at =', created_at)\nprint('notes      =', notes)",
-    "Print the variables again. After restore they must have the same values"],
-  "Append": ["notes.append(f'agent step {len(notes)+1}')\nprint(notes)", "Modify existing state (continue the agent's task)"],
+  "Remember": ["remember('agent step: analyzed the repository')", "Add a note to the agent's memory (same as the Add note box)"],
+  "Show memory": ["for n in NOTES:\n    print(n['n'], n['text'])\nprint('variables:', {k: v for k, v in globals().items() if k in ('plan', 'counter')})",
+    "Print what the session remembers"],
+  "Set variable": ["plan = ['clone repo', 'run tests', 'fix bug']\ncounter = globals().get('counter', 0) + 1\nprint(plan, counter)",
+    "Create/modify Python variables (counter grows on every run)"],
   "Isolation": ["import os, platform\nprint('guest kernel:', platform.release())\nprint('cpus:', os.cpu_count())\nprint(open('/proc/meminfo').readline().strip())",
     "Show that the code runs in its own VM: guest kernel/CPUs/RAM differ from the AKS node"],
-  "Counter": ["counter = globals().get('counter', 0) + 1\nprint('counter =', counter)", "Increment a counter on every run"],
 };
+const fmtT = (t) => new Date(t * 1000).toLocaleTimeString();
 function openConsole(name) { selected = name; consoleOut = []; renderConsoleShell(); loadState(); renderSessions(); }
 function renderConsoleShell() {
-  $("console").innerHTML = `<h3>Console <span class="mono">${esc(selected)}</span><span class="spacer" style="flex:1"></span><button class="btn sm" onclick="loadState()" title="Refresh state">↻</button></h3>
-    <p class="muted" style="margin:0 0 10px;font-size:12.5px">You are acting as the <b>AI agent</b>: the code you send runs in this session's long-lived Python process (inside its own Kata micro-VM). Variables persist between runs, so the session has memory that a snapshot captures and a restore brings back.</p>
-    <div class="kv" id="kv"><div>state</div><div class="muted">loading…</div></div>
-    <div class="muted" style="font-size:12px">Example code (fills the editor; nothing runs until you press Execute):</div>
-    <div class="snips">${Object.entries(SNIPPETS).map(([k, v]) => `<button class="btn sm" title="${esc(v[1])}" onclick="setSnip('${k}')">${k}</button>`).join("")}</div>
-    <textarea id="code" spellcheck="false" placeholder="Python code - Ctrl+Enter to execute">${esc(SNIPPETS["Set state"][0])}</textarea>
-    <div class="toolbar" style="margin:8px 0 0"><button class="btn primary" onclick="runCode()">▶ Execute in session</button><span class="muted">POST /exec to ${esc(selected)} - Ctrl+Enter</span></div>
-    <pre class="out" id="out"></pre>`;
+  $("console").innerHTML = `<h3>Session <span class="mono">${esc(selected)}</span><span class="spacer" style="flex:1"></span><button class="btn sm" onclick="loadState()" title="Refresh">↻</button></h3>
+    <p class="muted" style="margin:0 0 10px;font-size:12.5px">A long-running agent process inside this session's Kata micro-VM. Everything below lives in its memory. Snapshot it, then restore it: the <b>same session id</b>, notes and task progress come back, and the journal records the freeze.</p>
+    <div id="st"><div class="muted">loading…</div></div>
+    <div class="toolbar" style="margin:10px 0 4px"><input id="noteText" placeholder="e.g. user prefers Python 3.12" style="flex:1;background:#0b1016;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 8px;font:inherit">
+      <button class="btn primary" onclick="addNote()">＋ Add note</button></div>
+    <details style="margin-top:8px"><summary>Run Python in the session (advanced)</summary>
+      <div class="muted" style="font-size:12px">Examples (fill the editor; nothing runs until you press Execute):</div>
+      <div class="snips">${Object.entries(SNIPPETS).map(([k, v]) => `<button class="btn sm" title="${esc(v[1])}" onclick="setSnip('${k}')">${k}</button>`).join("")}</div>
+      <textarea id="code" spellcheck="false" placeholder="Python code - Ctrl+Enter to execute">${esc(SNIPPETS["Set variable"][0])}</textarea>
+      <div class="toolbar" style="margin:8px 0 0"><button class="btn" onclick="runCode()">▶ Execute in session</button><span class="muted">Ctrl+Enter</span></div>
+      <pre class="out" id="out"></pre>
+    </details>`;
   $("code").addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); runCode(); } });
+  $("noteText").addEventListener("keydown", e => { if (e.key === "Enter") addNote(); });
 }
 function setSnip(k) { $("code").value = SNIPPETS[k][0]; }
+async function addNote() {
+  const text = $("noteText").value.trim() || `note at ${new Date().toLocaleTimeString()}`;
+  try { await api("POST", `/api/sessions/${selected}/note`, { text }); $("noteText").value = ""; loadState(); } catch (e) { toast(e.message, true); }
+}
 async function loadState() {
-  if (!selected) return;
+  if (!selected || !$("st")) return;
   try {
     const s = await api("GET", `/api/sessions/${selected}/state`);
-    const vars = Object.entries(s.variables || {}).map(([k, v]) => `${k} = ${v}`).join("\n") || "—";
-    $("kv").innerHTML = [["session id", s.session_id], ["pid", s.pid], ["hostname", s.hostname], ["guest kernel", s.kernel],
-      ["process started", new Date(s.boot_time * 1000).toLocaleString()], ["uptime", s.uptime_seconds + "s"],
-      ["agent init", s.ready ? `done in ${s.init_seconds}s` : "initializing…"], ["kb docs loaded", s.kb_docs], ["exec count", s.exec_count]]
-      .map(([k, v]) => `<div>${k}</div><div class="mono">${esc(v)}</div>`).join("") + `<div>variables</div><div class="mono" style="white-space:pre-wrap">${esc(vars)}</div>`;
-  } catch (e) { $("kv").innerHTML = `<div>state</div><div style="color:var(--red)">${esc(e.message)}</div>`; }
+    const moved = s.started_in_pod !== s.current_pod;
+    const frozen = (s.freezes || []).reduce((a, f) => a + f.seconds, 0);
+    const kv = (rows) => `<div class="kv">${rows.map(([k, v, cls]) => `<div>${k}</div><div class="mono ${cls || ""}">${v}</div>`).join("")}</div>`;
+    const notes = (s.notes || []).map(n => `<li><span class="muted">${fmtT(n.t)}</span> ${esc(n.text)}</li>`).join("") || '<li class="muted">no notes yet - add one below</li>';
+    const files = Object.entries(s.files || {}).map(([k, f]) => `<div>${esc(k)}</div><div class="mono">${f.lines} lines <span class="muted">${esc(f.path)}</span></div>`).join("");
+    const vars = Object.entries(s.variables || {}).map(([k, v]) => `${k} = ${v}`).join("\n");
+    const journal = (s.journal || []).slice().reverse().map(j => `<div class="${j.event.startsWith("FROZEN") ? "jfreeze" : ""}"><span class="muted">${fmtT(j.t)}</span> ${esc(j.event)}</div>`).join("");
+    $("st").innerHTML = `
+      <div class="sect">Identity</div>${kv([
+        ["session id", `<b>${esc(s.session_id)}</b> · pid ${esc(s.pid)}`],
+        ["started", `${esc(new Date(s.started_at * 1000).toLocaleString())} in pod ${esc(s.started_in_pod)}`],
+        ["running in pod", esc(s.current_pod) + (moved ? ' <span class="badge b-restored">moved by restore</span>' : ""), ""],
+        ["guest kernel", esc(s.kernel)]])}
+      <div class="sect">Agent task (background, in RAM)</div>${kv([
+        ["bootstrap", s.ready ? `done after ${s.init_seconds}s` : "running…"],
+        ["running time", `<b>${s.alive_seconds}s</b> <span class="muted">alive · ${Math.round(s.wall_seconds)}s since start${frozen ? ` · ${Math.round(frozen)}s frozen` : ""}</span>`],
+        ["primes found", `${s.primes_found} <span class="muted">last ${s.last_prime ?? "-"}</span>`]])}
+      <div class="sect">Memory: notes (${(s.notes || []).length})</div><ul class="notes">${notes}</ul>
+      ${vars ? `<div class="sect">Python variables</div><pre class="out" style="max-height:90px;margin:0">${esc(vars)}</pre>` : ""}
+      <div class="sect">Journal copies on storage</div><div class="kv">${files}</div>
+      <div class="sect">Journal (newest first)</div><div class="journal">${journal}</div>`;
+  } catch (e) { $("st").innerHTML = `<div style="color:var(--red)">${esc(e.message)}</div>`; }
 }
 async function runCode() {
   const code = $("code").value;
@@ -389,6 +418,7 @@ async function refresh() {
     if (tick++ % 5 === 0 || !state.overview) state.overview = await api("GET", "/api/overview");
     renderOverview(state.overview); renderSessions(); renderPool(); renderSnaps();
     if ($("activity").classList.contains("active")) loadEvents();
+    if (selected && $("sessions").classList.contains("active")) loadState();
     $("conn").className = "dot"; $("updated").textContent = "updated " + new Date().toLocaleTimeString();
   } catch (e) { $("conn").className = "dot off"; $("updated").textContent = e.message; }
 }

@@ -470,6 +470,8 @@ def _act(h, rest, body):
     name, _, action = rest.partition("/")
     if action == "exec":
         return session_call(session_for(name), "POST", "/exec", {"code": body.get("code", "")})
+    if action == "note":
+        return session_call(session_for(name), "POST", "/note", {"text": body.get("text", "")})
     if action in ("snapshot", "hibernate"):
         return start_job(action, name, action == "hibernate")
     raise ApiError(404, json.dumps({"message": "unknown action"}))
