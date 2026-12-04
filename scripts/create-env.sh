@@ -105,6 +105,18 @@ else
     -o none
 fi
 
+# Reconcile so the kata-vm-isolation-v2 label/config is applied to the Kata nodes
+# (nodes get re-provisioned). See "Reconcile cluster configuration" in the pod-sandboxing docs.
+log "Reconciling cluster (az aks update) to apply kata-vm-isolation-v2 to node pool"
+az aks update -g "$RG" -n "$CLUSTER_NAME" --yes -o none
+
+az aks get-credentials -g "$RG" -n "$CLUSTER_NAME" --overwrite-existing -o none
+v2_nodes=$(kubectl get nodes -l "kubernetes.azure.com/agentpool=$KATA_POOL_NAME,kubernetes.azure.com/kata-vm-isolation-v2=true" -o name | wc -l)
+if (( v2_nodes == 0 )); then
+  log "Kata v2 node label missing - running node-image upgrade on $KATA_POOL_NAME"
+  az aks nodepool upgrade -g "$RG" --cluster-name "$CLUSTER_NAME" -n "$KATA_POOL_NAME" --node-image-only --yes -o none
+fi
+
 az aks nodepool show -g "$RG" --cluster-name "$CLUSTER_NAME" -n "$KATA_POOL_NAME" \
   --query "{workloadRuntime:workloadRuntime,osSKU:osSku,vmSize:vmSize,nodeImageVersion:nodeImageVersion}" -o table
 
