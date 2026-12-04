@@ -238,6 +238,10 @@ function claimLatency(sbxName) { const c = (state.pool.claims || []).find(c => c
 
 function renderSessions() {
   const rows = state.sessions.filter(s => s.origin !== "warm-pool");
+  if (selected && !rows.some(s => s.name === selected)) {
+    selected = null;
+    $("console").innerHTML = '<div class="muted">The selected session was deleted or hibernated. Choose <b>Console</b> on another session.</div>';
+  }
   $("cSessions").textContent = rows.length;
   $("sessHint").textContent = `${state.sessions.filter(s => s.origin === "warm-pool" && s.ready).length} idle warm Sandboxes available`;
   $("sessRows").innerHTML = rows.map(s => {
@@ -289,7 +293,9 @@ function renderPool() {
 function renderSnaps() {
   const d = state.snaps;
   $("cSnaps").textContent = d.snapshots.length;
-  $("jobs").innerHTML = d.jobs.map(j => `<div class="job"><b>${j.kind === "hibernate" ? "Hibernate" : "Snapshot"}</b> <span class="mono">${esc(j.sandbox)}</span>
+  const liveSnaps = new Set(d.snapshots.map(s => s.name));
+  const jobs = d.jobs.filter(j => j.status !== "succeeded" || liveSnaps.has(j.snapshot));
+  $("jobs").innerHTML = jobs.map(j => `<div class="job"><b>${j.kind === "hibernate" ? "Hibernate" : "Snapshot"}</b> <span class="mono">${esc(j.sandbox)}</span>
     ${j.status === "running" ? '<span class="badge b-wait">running</span>' : j.status === "succeeded" ? '<span class="badge b-ok">succeeded</span>' : '<span class="badge b-err">failed</span>'}
     <span class="muted">${j.finished ? ((j.finished - j.started).toFixed(1) + "s") : ((Date.now() / 1000 - j.started).toFixed(0) + "s elapsed")}</span>
     <ol>${j.steps.map(s => `<li>${esc(s.msg)}</li>`).join("")}</ol></div>`).join("") || '<div class="muted">No snapshot jobs in this portal session.</div>';

@@ -25,6 +25,8 @@ Measured in this environment: cold start ~33 s, warm-pool claim ~0.4 s, snapshot
 
 **See [docs/how-it-works.md](docs/how-it-works.md)** for what each extension installs, the snapshot and restore sequence diagrams, and what the code-interpreter sessions and console do.
 
+**See [docs/portal-walkthrough.md](docs/portal-walkthrough.md)** for screenshots of the portal covering cold start, warm-pool claim, snapshot (hibernate), restore and data verification, including a restore of a restored session.
+
 ```
 ┌──────────── AKS (westcentralus) ─────────────────────────────────────────────────────────┐
 │ system pool (CriticalAddonsOnly)        katapool (KataVmIsolation, Standard_D4as_v6)     │
