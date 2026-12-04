@@ -2,6 +2,11 @@
 
 AKS cluster with **Kata VM Isolation v2 (preview)**, the **Agent Sandbox** and **Pod snapshot** cluster extensions, and a demo web portal, **Kata Sandbox Studio**. Everything is created with the Azure CLI.
 
+![Architecture layers](docs/img/architecture-layers.png)
+
+More diagrams: [Azure deployment](docs/img/architecture-azure.png) · [session lifecycles](docs/img/architecture-lifecycles.png) · editable source [`docs/architecture.drawio`](docs/architecture.drawio) (regenerate with `python docs/gen_architecture.py docs/architecture.drawio`).
+The Agent Sandbox and Kata Containers logos belong to their projects ([kubernetes-sigs/agent-sandbox](https://github.com/kubernetes-sigs/agent-sandbox), [kata-containers](https://github.com/kata-containers/kata-containers)) and are used here only to identify them. The Azure and Kubernetes icons come from the draw.io libraries.
+
 ## Demo use case: AI code-interpreter sessions
 
 An AI agent needs an isolated place to run generated Python. Each **session** is an Agent Sandbox `Sandbox` running in its own Kata v2 micro-VM (separate guest kernel). The session keeps state such as variables, an execution history and a "knowledge base" in process memory. It also simulates an expensive agent bootstrap (`INIT_SECONDS=30`).

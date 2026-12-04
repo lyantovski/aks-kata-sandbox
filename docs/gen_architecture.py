@@ -1,0 +1,284 @@
+"""Generates docs/architecture.drawio - clean layered architecture with product logos and Azure icons.
+
+Usage: python docs/gen_architecture.py docs/architecture.drawio
+Pages: 1 Layers (API / control plane / data path / runtime / Azure), 2 Azure deployment, 3 Lifecycles.
+Logos (embedded as data URIs): docs/img/logos/agent-sandbox.svg (kubernetes-sigs/agent-sandbox),
+docs/img/logos/kata.svg (Kata Containers). Azure / Kubernetes icons come from the draw.io libraries.
+"""
+import base64
+import html
+import os
+import sys
+
+OUT = sys.argv[1]
+HERE = os.path.dirname(os.path.abspath(__file__))
+AZ = "https://app.diagrams.net/img/lib/azure2/"
+FONT = "fontFamily=Segoe UI;"
+
+BAND_FILL, BAND_STROKE = "#f3f4f6", "#9ca3af"
+CARD_FILL, CARD_STROKE = "#dbeafe", "#93b4dc"
+POD_FILL, POD_STROKE = "#fed7aa", "#f97316"
+GREEN, RED, PURPLE, AMBER, BLUE, GREY = "#16a34a", "#dc2626", "#7c3aed", "#d97706", "#0078d4", "#4b5563"
+
+
+def logo(name):
+    with open(os.path.join(HERE, "img", "logos", name), "rb") as f:
+        return "data:image/svg+xml," + base64.b64encode(f.read()).decode()
+
+
+AS_LOGO, KATA_LOGO = logo("agent-sandbox.svg"), logo("kata.svg")
+
+
+def k8s_style(icon):
+    return f"aspect=fixed;html=1;dashed=0;fillColor=#326CE5;strokeColor=#ffffff;shape=mxgraph.kubernetes.icon2;prIcon={icon};"
+
+
+def img_style(url):
+    return f"image;aspect=fixed;html=1;image={url};"
+
+
+class Page:
+    def __init__(self, name, w, h):
+        self.name, self.w, self.h, self.cells, self.n = name, w, h, [], 1
+
+    def _id(self):
+        self.n += 1
+        return f"c{self.n}"
+
+    def raw(self, style, x, y, w, h, value="", parent="1"):
+        i = self._id()
+        self.cells.append(f'<mxCell id="{i}" value="{html.escape(value)}" style="{style}{FONT}" vertex="1" parent="{parent}">'
+                          f'<mxGeometry x="{x}" y="{y}" width="{w}" height="{h}" as="geometry"/></mxCell>')
+        return i
+
+    def band(self, x, y, w, h, title, icon_style, subtitle="", fill=BAND_FILL, stroke=BAND_STROKE, dashed=False, fs=20):
+        b = self.raw(f"rounded=1;arcSize=2;html=1;fillColor={fill};strokeColor={stroke};dashed={int(dashed)};", x, y, w, h)
+        if icon_style:
+            self.raw(icon_style, x + 16, y + 14, 40, 40)
+        sub = f'<br><span style="font-size:13px;font-weight:normal;font-family:Consolas,monospace">{html.escape(subtitle)}</span>' if subtitle else ""
+        self.raw(f"text;html=1;align=left;verticalAlign=top;fontSize={fs};fontStyle=1;fontColor=#111827;",
+                 x + (66 if icon_style else 16), y + 14, w - 90, 52, f"{html.escape(title)}{sub}")
+        return b
+
+    def card(self, x, y, w, h, title, subtitle="", icon_style=None, fill=CARD_FILL, stroke=CARD_STROKE, badge=None, fs=14, dashed=False):
+        c = self.raw(f"rounded=1;arcSize=8;html=1;fillColor={fill};strokeColor={stroke};dashed={int(dashed)};", x, y, w, h)
+        ix = x + 14
+        if icon_style:
+            isz = min(36, h - 16)
+            self.raw(icon_style, ix, y + (h - isz) / 2, isz, isz)
+            ix += isz + 12
+        sub = f'<br><span style="font-size:{fs - 3}px;font-weight:normal;color:#374151">{subtitle}</span>' if subtitle else ""
+        self.raw(f"text;html=1;align=left;verticalAlign=middle;fontSize={fs};fontStyle=1;fontColor=#111827;whiteSpace=wrap;",
+                 ix, y + 2, x + w - ix - (78 if badge else 6), h - 4, f"{html.escape(title)}{sub}")
+        if badge:
+            text, color = badge
+            self.raw(f"rounded=1;arcSize=40;html=1;fillColor={color};strokeColor=none;fontColor=#ffffff;fontSize=11;",
+                     x + w - 82, y + 6, 74, 20, text)
+        return c
+
+    def group(self, x, y, w, h, title, color=GREEN, icon_style=None, fill="#ffffff"):
+        g = self.raw(f"rounded=1;arcSize=4;html=1;fillColor={fill};strokeColor={color};dashed=1;strokeWidth=2;", x, y, w, h)
+        tx = x + 10
+        if icon_style:
+            self.raw(icon_style, x + 10, y + 8, 22, 22)
+            tx += 28
+        self.raw(f"text;html=1;align=left;verticalAlign=middle;fontSize=14;fontStyle=1;fontColor={color};", tx, y + 6, w - 40, 26, html.escape(title))
+        return g
+
+    def text(self, x, y, w, h, value, fs=12, color="#374151", bold=False, align="left"):
+        return self.raw(f"text;html=1;whiteSpace=wrap;align={align};verticalAlign=top;fontSize={fs};fontColor={color};"
+                        + ("fontStyle=1;" if bold else ""), x, y, w, h, value)
+
+    def icon(self, style, x, y, w, h):
+        return self.raw(style, x, y, w, h)
+
+    def edge(self, a, b, label="", color="#111827", dashed=False, width=2, both=False, ex=None, en=None, pts=None, fs=12):
+        i = self._id()
+        st = (f"edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor={color};strokeWidth={width};fontSize={fs};"
+              f"fontColor={color};labelBackgroundColor=#ffffff;endArrow=block;endFill=1;{FONT}"
+              + ("startArrow=block;startFill=1;" if both else "") + ("dashed=1;" if dashed else ""))
+        if ex:
+            st += f"exitX={ex[0]};exitY={ex[1]};exitDx=0;exitDy=0;"
+        if en:
+            st += f"entryX={en[0]};entryY={en[1]};entryDx=0;entryDy=0;"
+        points = ('<Array as="points">' + "".join(f'<mxPoint x="{px}" y="{py}"/>' for px, py in pts) + "</Array>") if pts else ""
+        self.cells.append(f'<mxCell id="{i}" value="{html.escape(label)}" style="{st}" edge="1" parent="1" source="{a}" target="{b}">'
+                          f'<mxGeometry relative="1" as="geometry">{points}</mxGeometry></mxCell>')
+
+    def xml(self, pid):
+        return (f'<diagram id="{pid}" name="{html.escape(self.name)}"><mxGraphModel dx="{self.w}" dy="{self.h}" grid="1" gridSize="10" '
+                f'guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="{self.w}" '
+                f'pageHeight="{self.h}" math="0" shadow="0" background="#ffffff"><root><mxCell id="0"/><mxCell id="1" parent="0"/>'
+                f'{"".join(self.cells)}</root></mxGraphModel></diagram>')
+
+
+DOC = k8s_style("crd")
+CORE, EXT, AKSX = ("core", "#1d72f3"), ("extension", "#8b5cf6"), ("AKS ext.", "#0f766e")
+
+
+# ======================================================================== page 1: layers
+def layers():
+    p = Page("1 - Layers", 1720, 1210)
+    p.text(20, 8, 1400, 40, "Agent sandboxes on AKS: how the layers fit together", fs=24, color="#111827", bold=True)
+    p.icon(img_style(AZ + "containers/Kubernetes_Services.svg"), 1330, 8, 44, 40)
+    p.icon(img_style(KATA_LOGO), 1390, 12, 150, 36)
+    p.icon(img_style(AS_LOGO), 1560, 2, 80, 52)
+    p.text(1645, 14, 80, 40, "Agent<br>Sandbox", fs=11, color="#4c1d95", bold=True)
+
+    # Kubernetes API
+    api = p.band(170, 60, 1530, 270, "Kubernetes API", k8s_style("api"), "CRDs  agents.x-k8s.io  ·  extensions.agents.x-k8s.io  ·  podsnapshot.aks.azure.com")
+    p.icon(img_style(AS_LOGO), 1612, 70, 70, 46)
+    for i, (t, s, b) in enumerate([("Sandbox", "1 isolated pod / VM", CORE), ("SandboxTemplate", "image, runtimeClass, resources", EXT),
+                                   ("SandboxClaim", "take a session from a pool", EXT), ("SandboxWarmPool", "keep N sandboxes ready", EXT)]):
+        p.card(190 + i * 375, 140, 355, 76, t, s, DOC, badge=b)
+    snap_cards = []
+    for i, (t, s) in enumerate([("PodSnapshotStorageConfig", "Blob account / container"), ("PodSnapshotPolicy", "selector, manual / cron, retention"),
+                                ("PodSnapshotManualTrigger", "“snapshot this pod now”"), ("PodSnapshot", "ps-… Ready (in Azure Blob)")]):
+        snap_cards.append(p.card(190 + i * 375, 232, 355, 76, t, s, DOC, badge=AKSX, fill="#ede9fe", stroke="#c4b5fd"))
+
+    # Control plane
+    p.band(170, 350, 1530, 170, "Control plane: lifecycle", k8s_style("control_plane"), "AKS cluster extensions (managed Helm releases)")
+    asc = p.card(190, 425, 470, 76, "agent-sandbox-controller", "Sandbox / WarmPool / Claim → micro-VM pods", k8s_style("deploy"))
+    mgr = p.card(680, 425, 500, 76, "pod-snapshot-manager", "triggers → snapshots · restore admission webhooks", k8s_style("deploy"), fill="#ede9fe", stroke="#c4b5fd")
+    brk = p.card(1200, 425, 480, 76, "pod-snapshot-broker", "Workload Identity → short-lived Blob SAS", k8s_style("pod"), fill="#ede9fe", stroke="#c4b5fd")
+    p.edge(asc, api, "watches", ex=(0.9, 0), en=(0.25, 1), pts=[(613, 340), (552, 340)])
+    p.edge(mgr, api, "watches + admits", ex=(0.5, 0), en=(0.55, 1), pts=[(930, 340)])
+
+    # Data path
+    p.band(270, 540, 1430, 130, "Data path: access", k8s_style("svc"))
+    laptop = p.raw(img_style(AZ + "general/Browser.svg"), 30, 575, 64, 52)
+    p.text(10, 630, 130, 50, "AI agent / user<br>(browser)", fs=12, align="center", color="#111827")
+    portal = p.card(700, 575, 560, 76, "sandbox-portal  (Kata Sandbox Studio)", "HTTP → session pod IP :8080  ·  /exec  /state  /note", k8s_style("deploy"))
+    p.edge(laptop, portal, "agent requests  (port-forward :8080)", ex=(1, 0.5), en=(0, 0.5), pts=[(400, 601), (400, 613)])
+
+
+    # Runtime
+    rt = p.band(170, 690, 1530, 320, "Runtime: isolation", img_style(AZ + "compute/VM_Scale_Sets.svg"), "node pool katapool  ·  --workload-runtime KataVmIsolation")
+    p.icon(img_style(KATA_LOGO), 1520, 702, 160, 38)
+    rc = p.card(190, 790, 300, 76, "RuntimeClass", "kata-vm-isolation-v2  (handler kata-v2)", img_style(AZ + "compute/Container_Instances.svg"))
+    nw = p.card(190, 900, 300, 86, "pod-snapshot-node-worker", "DaemonSet: checkpoint / stage<br>via the Kata shim", k8s_style("ds"), fill="#ede9fe", stroke="#c4b5fd")
+
+    vm1 = p.group(530, 760, 260, 230, "micro-VM", GREEN, k8s_style("pod"))
+    p.card(545, 800, 230, 70, "warm sandbox", "idle, pre-initialized", k8s_style("pod"), POD_FILL, POD_STROKE, fs=13)
+    p.text(545, 880, 230, 100, "SandboxWarmPool keeps N of these booted and past the 30 s agent bootstrap", fs=11)
+    vm2 = p.group(810, 760, 280, 230, "micro-VM", GREEN, k8s_style("pod"))
+    sess = p.card(825, 800, 250, 80, "sandbox pod (session)", "python agent · own guest kernel<br>RAM: notes, task, journal", k8s_style("pod"), POD_FILL, POD_STROKE, fs=13)
+    p.text(825, 890, 250, 90, "Snapshot captures guest RAM + vCPU state<br>+ container filesystem + emptyDir(Memory)", fs=11)
+    vm3 = p.group(1110, 760, 290, 230, "micro-VM (restored)", PURPLE, k8s_style("pod"))
+    rest = p.card(1125, 800, 260, 80, "restored sandbox pod", "same process · same session id<br>Ready in ≈5 s (no boot, no init)", k8s_style("pod"), "#e9d5ff", PURPLE, fs=13)
+    p.text(1125, 890, 260, 90, "Sandbox with label<br>podsnapshot.aks.azure.com/restore=true<br>+ restore-from: ps-…", fs=11)
+    p.text(1410, 760, 190, 230, "<b>Locked-down sandbox</b><br>✔ own Kata v2 micro-VM & kernel<br>✔ no service-account token<br>✔ no service links<br>"
+           "✔ runs only on katapool<br>✔ restore needs RBAC verb <i>restore</i><br>✘ PVC / disk emptyDir not live<br>&nbsp;&nbsp;&nbsp;in Kata v2 (preview)<br>"
+           "➜ add NetworkPolicy egress lock", fs=12)
+    p.edge(rc, vm1, "", ex=(1, 0.5), en=(0, 0.3))
+    p.edge(vm1, vm2, "② claim (≈0.4 s)", AMBER, width=3, ex=(1, 0.2), en=(0, 0.2))
+    p.edge(portal, sess, "proxies requests", ex=(0.55, 1), en=(0.5, 0), pts=[(1008, 720)])
+
+    # Azure
+    az = p.band(170, 1030, 1530, 165, "Azure", img_style(AZ + "general/Resource_Groups.svg"), "rg-sandbox-kata  ·  West Central US")
+    pe = p.card(560, 1100, 280, 76, "Private Endpoint (blob)", "subnet kata-snet-pe · private DNS", img_style(AZ + "networking/Private_Endpoint.svg"))
+    st = p.card(870, 1100, 300, 76, "Storage account", "container pod-snapshots · no shared key<br>public network access disabled", img_style(AZ + "storage/Storage_Accounts.svg"))
+    mi = p.card(1200, 1100, 245, 76, "Managed identity", "broker · federated credential", img_style(AZ + "identity/Managed_Identities.svg"))
+    en = p.card(1465, 1100, 220, 76, "Microsoft Entra ID", "OIDC token exchange", img_style(AZ + "identity/Azure_Active_Directory.svg"))
+    p.edge(nw, pe, "③ snapshot upload  /  ④ restore download", RED, width=3, ex=(1, 0.75), en=(0, 0.5), pts=[(520, 965), (520, 1138)])
+    p.edge(pe, st, "", RED, width=3, both=True)
+    p.edge(st, rest, "④ restore", RED, width=3, ex=(0.85, 0), en=(0.5, 1), pts=[(1125, 1010), (1255, 1010)])
+    p.edge(sess, nw, "③ checkpoint", RED, dashed=True, ex=(0, 0.85), en=(1, 0.3), pts=[(800, 868), (800, 926)])
+    p.edge(brk, mi, "Workload Identity", PURPLE, dashed=True, ex=(0.85, 1), en=(0.5, 0), pts=[(1608, 520), (1608, 1050), (1322, 1050)])
+    p.edge(mi, en, "", PURPLE, dashed=True)
+    p.edge(nw, brk, "SAS (mTLS)", PURPLE, dashed=True, ex=(0, 0.5), en=(0.5, 1), pts=[(180, 943), (180, 525), (1440, 525)])
+    p.text(30, 410, 130, 120, "<b>① create</b><br>Sandbox or<br>SandboxClaim<br>via the API", fs=12, color="#111827", align="center")
+    return p
+
+
+# ======================================================================== page 2: Azure deployment
+def deployment():
+    p = Page("2 - Azure deployment", 1720, 1000)
+    p.text(20, 8, 1300, 40, "Azure deployment  ·  sandbox-kata-aks-v2", fs=24, color="#111827", bold=True)
+    p.icon(img_style(AZ + "containers/Kubernetes_Services.svg"), 1330, 8, 44, 40)
+    p.icon(img_style(KATA_LOGO), 1390, 12, 150, 36)
+    p.icon(img_style(AS_LOGO), 1560, 2, 80, 52)
+
+    # left column
+    arm = p.card(20, 150, 230, 96, "Azure Resource Manager", "az aks / az k8s-extension<br>(scripts/*.sh)", img_style(AZ + "general/Management_Portal.svg"))
+    lap = p.card(20, 560, 230, 110, "Laptop", "browser + kubectl<br>port-forward :8080", img_style(AZ + "general/Dev_Console.svg"))
+
+    region = p.band(280, 60, 1420, 920, "Azure region: West Central US", img_style(AZ + "general/Resource_Groups.svg"), "resource group rg-sandbox-kata", fill="#f0f7ff", stroke="#7aa7d9")
+    vnet = p.band(300, 140, 1060, 820, "VNet kata-vnet", img_style(AZ + "networking/Virtual_Networks.svg"), "172.16.0.0/16", fill="#f8fafc", stroke="#a5b4c8", fs=16)
+    aks = p.band(320, 215, 1020, 610, "AKS cluster  sandbox-kata-aks-v2", img_style(AZ + "containers/Kubernetes_Services.svg"),
+                 "K8s 1.36 · CNI Overlay · OIDC + Workload Identity", fill="#ffffff", stroke="#a5b4c8", fs=16)
+    cp = p.card(1010, 228, 310, 64, "AKS control plane", "(Azure managed)", k8s_style("control_plane"))
+
+    sysg = p.band(340, 310, 330, 495, "Node pool: system", img_style(AZ + "compute/VM_Scale_Sets.svg"), "2 × D4ads_v6 · CriticalAddonsOnly", fill="#eef5ff", stroke="#93b4dc", fs=15)
+    p.card(360, 395, 290, 64, "CoreDNS, konnectivity …", "AKS add-ons", k8s_style("deploy"))
+    brk = p.card(360, 475, 290, 80, "pod-snapshot-broker", "Pod snapshot ext. · Workload Identity<br>mints scoped Blob SAS", k8s_style("pod"), fill="#ede9fe", stroke="#c4b5fd")
+
+    kp = p.band(690, 310, 630, 495, "Node pool: katapool", img_style(AZ + "compute/VM_Scale_Sets.svg"), "2 × D4as_v6 · KataVmIsolation · kata-vm-isolation-v2", fill="#eef5ff", stroke="#93b4dc", fs=15)
+    p.icon(img_style(KATA_LOGO), 1190, 322, 116, 28)
+    asc = p.card(710, 390, 290, 64, "agent-sandbox-controller", "Agent Sandbox ext.", k8s_style("deploy"))
+    mgr = p.card(1015, 390, 290, 64, "pod-snapshot-manager", "controllers + webhooks", k8s_style("deploy"), fill="#ede9fe", stroke="#c4b5fd")
+    nw = p.card(710, 480, 290, 64, "pod-snapshot-node-worker", "DaemonSet (per Kata node)", k8s_style("ds"), fill="#ede9fe", stroke="#c4b5fd")
+    portal = p.card(1015, 480, 290, 64, "sandbox-portal", "demo UI + API (runc)", k8s_style("deploy"))
+    vm = p.group(710, 565, 595, 232, "Kata micro-VMs (Sandboxes)", GREEN, k8s_style("pod"), fill="#ffffff")
+    sess = p.card(725, 603, 280, 78, "Sandbox session", "python agent :8080<br>own guest kernel", k8s_style("pod"), POD_FILL, POD_STROKE, fs=13)
+    rest = p.card(1015, 603, 275, 78, "Restored sandbox", "restore-from: ps-…<br>same process", k8s_style("pod"), "#e9d5ff", PURPLE, fs=13)
+    w1 = p.card(725, 700, 135, 82, "warm", "idle", k8s_style("pod"), POD_FILL, POD_STROKE, fs=13, dashed=True)
+    w2 = p.card(870, 700, 135, 82, "warm", "idle", k8s_style("pod"), POD_FILL, POD_STROKE, fs=13, dashed=True)
+    p.text(1015, 700, 280, 90, "<b>SandboxWarmPool</b> replicas=2<br>claim hands over a ready VM in ≈0.4 s; the pool boots a replacement", fs=11)
+
+    pesub = p.band(320, 845, 1020, 100, "subnet kata-snet-pe", img_style(AZ + "networking/Subnet.svg"), "172.16.2.0/24", fill="#ffffff", stroke="#a5b4c8", fs=14)
+    pe = p.card(720, 860, 300, 70, "Private Endpoint (blob)", "172.16.2.4", img_style(AZ + "networking/Private_Endpoint.svg"))
+
+    # right column inside region
+    st = p.card(1380, 820, 300, 100, "Storage account", "stkatasnap… · pod-snapshots<br>no shared key · no public access", img_style(AZ + "storage/Storage_Accounts.svg"))
+    dns = p.card(1380, 690, 300, 76, "Private DNS zone", "privatelink.blob.core.windows.net", img_style(AZ + "networking/DNS_Zones.svg"))
+    bmi = p.card(1380, 480, 300, 90, "Managed identity", "pod-snapshot-broker-demo<br>Storage Blob Data Contributor", img_style(AZ + "identity/Managed_Identities.svg"))
+    ami = p.card(1380, 230, 300, 90, "Managed identity", "kata-sandbox-aks-mi (cluster)<br>Network Contributor on VNet", img_style(AZ + "identity/Managed_Identities.svg"))
+    entra = p.card(1380, 345, 300, 90, "Microsoft Entra ID", "federated credential<br>(AKS OIDC issuer) · global", img_style(AZ + "identity/Azure_Active_Directory.svg"))
+    lck = p.raw("rounded=1;arcSize=6;html=1;fillColor=#f9fafb;strokeColor=#d1d5db;", 20, 330, 230, 150)
+    p.text(30, 336, 215, 140, "<b>🔒 Locked-down sandbox</b><br>✔ no service-account token<br>✔ no service links · Kata VM<br>✔ restore only via RBAC verb<br>"
+           "➜ add NetworkPolicy egress lock", fs=12, color="#111827")
+
+    p.edge(lap, portal, "port-forward :8080", ex=(1, 0.5), en=(0.5, 0), pts=[(678, 615), (678, 467), (1160, 467)])
+    p.edge(portal, rest, "HTTP :8080", ex=(0.5, 1), en=(0.5, 0))
+    p.edge(arm, cp, "installs extensions", GREY, dashed=True, ex=(1, 0.6), en=(0.5, 0), pts=[(1165, 208)])
+    p.edge(nw, pe, "snapshot ↑ / restore ↓", RED, width=3, ex=(0, 0.5), en=(0, 0.5), pts=[(698, 512), (698, 895)])
+    p.edge(pe, st, "private link", RED, width=3, both=True, ex=(1, 0.5), en=(0, 0.5), pts=[(1360, 895), (1360, 870)])
+    p.edge(pe, dns, "", BLUE, dashed=True, width=1, ex=(1, 0.2), en=(0, 0.5), pts=[(1350, 874), (1350, 728)])
+    p.edge(brk, bmi, "Workload Identity", PURPLE, dashed=True, ex=(0.5, 1), en=(0, 0.75), pts=[(505, 815), (1370, 815), (1370, 547)])
+    p.edge(bmi, entra, "token exchange", PURPLE, dashed=True, ex=(0.5, 0), en=(0.5, 1))
+    p.edge(w2, sess, "claim", AMBER, width=3, ex=(0.5, 0), en=(0.75, 1))
+    return p
+
+
+# ======================================================================== page 3: lifecycles
+def lifecycles():
+    p = Page("3 - Lifecycles", 1720, 560)
+    p.text(20, 8, 1300, 40, "Session lifecycles: cold start · warm pool · hibernate / resume", fs=24, color="#111827", bold=True)
+    p.icon(img_style(AS_LOGO), 1560, 2, 80, 52)
+    lanes = [
+        ("Cold start", "≈33 s", "#dbeafe", "#1d4ed8",
+         ["Sandbox created", "pod scheduled on katapool", "Kata v2 micro-VM boots", "agent bootstrap (30 s)", "Ready"]),
+        ("Warm pool claim", "≈0.4 s", "#fef3c7", AMBER,
+         ["SandboxWarmPool keeps N Ready", "SandboxClaim created", "Ready Sandbox handed over", "pool boots a replacement"]),
+        ("Snapshot (hibernate)", "≈5-10 s", "#fee2e2", RED,
+         ["PodSnapshotManualTrigger", "manager → NodeOperation", "VM paused + checkpoint", "upload to Blob via broker SAS", "PodSnapshot Ready", "delete Sandbox"]),
+        ("Restore (resume)", "≈5 s", "#ede9fe", PURPLE,
+         ["Sandbox restore-from: ps-…", "webhook: RBAC restore + identity", "pin same VM SKU, gate pod", "stage from Blob to node", "VM resumes: same process", "Ready"]),
+    ]
+    for li, (name, t, fill, stroke, steps) in enumerate(lanes):
+        y = 80 + li * 115
+        p.card(20, y, 210, 80, name, f"<b>{t}</b>", None, fill, stroke, fs=16)
+        prev = None
+        for si, s in enumerate(steps):
+            b = p.card(255 + si * 245, y + 8, 225, 64, s, "", None, "#ffffff", stroke, fs=13)
+            if prev:
+                p.edge(prev, b, "", stroke)
+            prev = b
+    return p
+
+
+pages = [layers(), deployment(), lifecycles()]
+with open(OUT, "w", encoding="utf-8", newline="\n") as f:
+    f.write('<mxfile host="app.diagrams.net" type="device">' + "".join(pg.xml(f"arch{i}") for i, pg in enumerate(pages)) + "</mxfile>\n")
+print("wrote", OUT)
