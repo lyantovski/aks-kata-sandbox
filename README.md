@@ -18,6 +18,8 @@ The portal drives every operation:
 
 Measured in this environment: cold start ~33 s, warm-pool claim ~0.4 s, snapshot ~4–8 s, restore ~2–6 s.
 
+**See [docs/how-it-works.md](docs/how-it-works.md)** for what each extension installs, the snapshot and restore sequence diagrams, and what the code-interpreter sessions and console do.
+
 ```
 ┌──────────── AKS (westcentralus) ─────────────────────────────────────────────────────────┐
 │ system pool (CriticalAddonsOnly)        katapool (KataVmIsolation, Standard_D4as_v6)     │

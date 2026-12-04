@@ -123,6 +123,7 @@
 
   <!-- SESSIONS -->
   <section id="sessions">
+    <p class="lead">Each <b>session</b> simulates an AI agent's private code-execution environment (like a code interpreter): a Kubernetes <code>Sandbox</code> whose single pod runs in its own Kata v2 micro-VM. On start it spends ~30 s "bootstrapping" (loading a knowledge base into memory). After that, the agent sends Python code to it and the session keeps variables in RAM. All sessions run the same image and code; they differ only in <b>how</b> they were provisioned: <b>cold start</b> (new Sandbox, full boot and init), <b>warm-pool claim</b> (handed a pre-initialized Sandbox), or <b>restored</b> (resumed from a memory snapshot).</p>
     <div class="toolbar">
       <button class="btn primary" onclick="act('POST','/api/sessions',{},'Cold-start session requested')">＋ New cold-start session</button>
       <button class="btn" onclick="act('POST','/api/claims',{},'Claim submitted to warm pool')">⚡ Claim from warm pool</button>
@@ -330,23 +331,28 @@ function scalePool() { act("POST", "/api/warmpool/scale", { replicas: +$("poolSi
 
 // ---------- console ----------
 const SNIPPETS = {
-  "Set state": "import random, datetime\nsecret = random.random()\ncreated_at = datetime.datetime.now().isoformat()\nnotes = ['agent step 1: analyzed repo']\nprint('secret =', secret)",
-  "Read state": "print('secret     =', secret)\nprint('created_at =', created_at)\nprint('notes      =', notes)",
-  "Append": "notes.append(f'agent step {len(notes)+1}')\nprint(notes)",
-  "Isolation": "import os, platform\nprint('guest kernel:', platform.release())\nprint('cpus:', os.cpu_count())\nprint(open('/proc/meminfo').readline().strip())",
-  "Counter": "counter = globals().get('counter', 0) + 1\nprint('counter =', counter)",
+  "Set state": ["import random, datetime\nsecret = random.random()\ncreated_at = datetime.datetime.now().isoformat()\nnotes = ['agent step 1: analyzed repo']\nprint('secret =', secret)",
+    "Create variables in the session's memory (like an agent remembering work in progress)"],
+  "Read state": ["print('secret     =', secret)\nprint('created_at =', created_at)\nprint('notes      =', notes)",
+    "Print the variables again. After restore they must have the same values"],
+  "Append": ["notes.append(f'agent step {len(notes)+1}')\nprint(notes)", "Modify existing state (continue the agent's task)"],
+  "Isolation": ["import os, platform\nprint('guest kernel:', platform.release())\nprint('cpus:', os.cpu_count())\nprint(open('/proc/meminfo').readline().strip())",
+    "Show that the code runs in its own VM: guest kernel/CPUs/RAM differ from the AKS node"],
+  "Counter": ["counter = globals().get('counter', 0) + 1\nprint('counter =', counter)", "Increment a counter on every run"],
 };
 function openConsole(name) { selected = name; consoleOut = []; renderConsoleShell(); loadState(); renderSessions(); }
 function renderConsoleShell() {
-  $("console").innerHTML = `<h3>Console <span class="mono">${esc(selected)}</span><span class="spacer" style="flex:1"></span><button class="btn sm" onclick="loadState()">↻</button></h3>
+  $("console").innerHTML = `<h3>Console <span class="mono">${esc(selected)}</span><span class="spacer" style="flex:1"></span><button class="btn sm" onclick="loadState()" title="Refresh state">↻</button></h3>
+    <p class="muted" style="margin:0 0 10px;font-size:12.5px">You are acting as the <b>AI agent</b>: the code you send runs in this session's long-lived Python process (inside its own Kata micro-VM). Variables persist between runs, so the session has memory that a snapshot captures and a restore brings back.</p>
     <div class="kv" id="kv"><div>state</div><div class="muted">loading…</div></div>
-    <div class="snips">${Object.keys(SNIPPETS).map(k => `<button class="btn sm" onclick="setSnip('${k}')">${k}</button>`).join("")}</div>
-    <textarea id="code" spellcheck="false" placeholder="Python code — Ctrl+Enter to run">${esc(SNIPPETS["Set state"])}</textarea>
-    <div class="toolbar" style="margin:8px 0 0"><button class="btn primary" onclick="runCode()">▶ Run in sandbox</button><span class="muted">runs inside the Kata micro-VM</span></div>
+    <div class="muted" style="font-size:12px">Example code (fills the editor; nothing runs until you press Execute):</div>
+    <div class="snips">${Object.entries(SNIPPETS).map(([k, v]) => `<button class="btn sm" title="${esc(v[1])}" onclick="setSnip('${k}')">${k}</button>`).join("")}</div>
+    <textarea id="code" spellcheck="false" placeholder="Python code - Ctrl+Enter to execute">${esc(SNIPPETS["Set state"][0])}</textarea>
+    <div class="toolbar" style="margin:8px 0 0"><button class="btn primary" onclick="runCode()">▶ Execute in session</button><span class="muted">POST /exec to ${esc(selected)} - Ctrl+Enter</span></div>
     <pre class="out" id="out"></pre>`;
   $("code").addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); runCode(); } });
 }
-function setSnip(k) { $("code").value = SNIPPETS[k]; }
+function setSnip(k) { $("code").value = SNIPPETS[k][0]; }
 async function loadState() {
   if (!selected) return;
   try {

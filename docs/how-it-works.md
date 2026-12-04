@@ -1,0 +1,120 @@
+# How it works: Agent Sandbox, Pod snapshot and the demo
+
+Diagrams: [`snapshot-restore.drawio`](snapshot-restore.drawio) has three editable pages. Open it with the VS Code *Draw.io Integration* extension or at diagrams.net. To regenerate it, run `python docs/gen_drawio.py docs/snapshot-restore.drawio`.
+
+![Components](img/components.png)
+
+## 1. Installing and configuring the extensions
+
+Both extensions are **AKS cluster extensions**. `az k8s-extension create` asks Azure to install a Microsoft-managed Helm release into the cluster. AKS then keeps it upgraded (auto-upgrade minor) and reports its state as `provisioningState`. You don't run Helm yourself.
+
+### Agent Sandbox (`--extension-type Microsoft.AgentSandbox`)
+
+`create-env.sh` installs it with no configuration settings.
+
+| Kind | Name | Purpose |
+|---|---|---|
+| Namespace | `agent-sandbox-system` | Release namespace |
+| Deployment | `agent-sandbox-controller` | Reconciles Sandbox, SandboxTemplate, SandboxWarmPool and SandboxClaim into pods |
+| Service | `agent-sandbox-controller` :8080 | Controller metrics |
+| ServiceAccount | `agent-sandbox-controller` | Identity that **creates the Sandbox pods**. Restore authorization therefore checks this account |
+| ConfigMap | `agent-sandbox-config` | Controller configuration |
+| ClusterRole/Binding | `agent-sandbox-controller`, `agent-sandbox-controller-extensions` | Rights to manage pods and the CRDs |
+| CRD | `sandboxes.agents.x-k8s.io` | `Sandbox`: one isolated, stateful environment backed by one pod |
+| CRD | `sandboxtemplates.extensions.agents.x-k8s.io` | Reusable pod template |
+| CRD | `sandboxwarmpools.extensions.agents.x-k8s.io` | Keeps N ready Sandboxes from a template |
+| CRD | `sandboxclaims.extensions.agents.x-k8s.io` | Takes one Sandbox from a warm pool for a session |
+
+Agent Sandbox doesn't provide isolation itself. Isolation comes from `runtimeClassName: kata-vm-isolation-v2` in the pod template. That RuntimeClass, the `kata-v2` handler and the node label are provided by the **Kata node pool** (`--workload-runtime KataVmIsolation` plus the `KataVMIsolationV2Preview` feature flag).
+
+### Pod snapshot (`--extension-type Microsoft.PodSnapshot`)
+
+`install-pod-snapshot.sh` first prepares Azure:
+
+| Azure resource | Why |
+|---|---|
+| Storage account `stkatasnap…` with container `pod-snapshots` | Durable snapshot storage. Shared key and public network access are disabled |
+| Private Endpoint (blob) in `kata-snet-pe` plus private DNS zone `privatelink.blob.core.windows.net` linked to the VNet | Lets the node workers reach Blob privately. It's required here because policy forces `publicNetworkAccess=Disabled` |
+| User-assigned managed identity `pod-snapshot-broker-demo` | Azure identity of the **broker** only |
+| Role `Storage Blob Data Contributor` on the storage account | Lets the broker get user-delegation keys and mint SAS tokens |
+| Federated credential (issuer = AKS OIDC, subject `system:serviceaccount:pod-snapshot-system:pod-snapshot-broker`) | Workload Identity: the broker's Kubernetes token is exchanged for an Entra token |
+
+It then installs the extension with these settings: `broker.storageAccount`, `azureBlob.workloadIdentity.clientID/tenantID`, and `nodeWorker.nodeSelector.kubernetes.azure.com/agentpool=katapool`.
+
+| Kind | Name | Purpose |
+|---|---|---|
+| Namespace | `pod-snapshot-system` | Release namespace |
+| Deployment | `pod-snapshot-manager` | Brain of the extension. It runs the controllers for Policy, Trigger, PodSnapshot and retention, and serves the admission webhooks |
+| Service | `pod-snapshot-webhook` :443 → manager | Endpoint the API server calls for admission |
+| MutatingWebhookConfiguration | `pod-snapshot-pod-mutator` | On pod **CREATE** with label `podsnapshot.aks.azure.com/restore=true`: resolves the snapshot, authorizes, validates identity, pins the node SKU and gates the pod |
+| ValidatingWebhookConfiguration | `pod-snapshot-pod-restore-validator` | On pod CREATE/UPDATE: protects restore fields from being forged or changed |
+| Deployment | `pod-snapshot-broker` (system pool) | The only component with Azure credentials. It gives node workers short-lived, operation-scoped Blob SAS tokens |
+| Service | `pod-snapshot-broker` :8443 (mTLS) | Node workers call it. Secrets `pod-snapshot-broker-tls` and configmap `pod-snapshot-broker-ca` hold the TLS material |
+| DaemonSet | `pod-snapshot-node-worker`, one per Kata node with 2 containers | `node-worker` executes per-node operations. `runtime-adapter` talks to containerd and the Kata shim through hostPath mounts (`containerd.sock`, `/run/kata`, `/run/vc/sbs`) and stages files in `/var/lib/kata/snapshots` |
+| ServiceAccounts / ClusterRoles | `pod-snapshot-manager`, `-broker`, `-node-worker`; ClusterRole `pod-snapshot-restorer` | Least-privilege identities. `pod-snapshot-restorer` defines the custom **`restore`** verb |
+| CRD | `podsnapshotstorageconfigs` (cluster) | Which storage account, container and prefix to use |
+| CRD | `podsnapshotpolicies` | Which pods (label selector) may be snapshotted, plus the trigger (manual/cron), `postCheckpoint` (resume/stop) and retention |
+| CRD | `podsnapshotmanualtriggers` | "Snapshot this pod now under policy X" |
+| CRD | `podsnapshots` | The resulting snapshot: source identity, VM SKU, blob location, Ready |
+| CRD | `podsnapshotnodeoperations` (internal group) | Work items the manager assigns to a specific node's worker (snapshot or stage). Don't edit them |
+
+`deploy-demo.sh` then creates the demo configuration:
+
+- a `PodSnapshotStorageConfig` and a `PodSnapshotPolicy` (selector `app=code-interpreter`, manual trigger, `postCheckpoint: resume`);
+- a Role with the `restore` verb, bound to `agent-sandbox-controller`;
+- the `SandboxTemplate` and the `SandboxWarmPool`;
+- the portal.
+
+## 2. Snapshot (capture)
+
+![Snapshot sequence](img/snapshot-sequence.png)
+
+1. The portal creates a **PodSnapshotManualTrigger** that names the session's pod and the policy.
+2. The **manager** checks that the pod matches the policy selector and resolves the storage configuration. It then creates a **PodSnapshot** (`ps-…`) and a **PodSnapshotNodeOperation** for the node where the pod runs.
+3. The **node worker** on that node takes the operation. Its runtime-adapter asks the **Kata v2 shim** to *pause the micro-VM and dump guest RAM plus vCPU and device state*. That is a checkpoint of the whole VM, including every process in it. The checkpoint is written to `/var/lib/kata/snapshots`.
+4. Because `postCheckpoint: resume` is set, the VM continues running, so the source session is unaffected. With `stop` it would stay stopped.
+5. The worker asks the **broker** for a *write capability*. The broker exchanges its Kubernetes token for an Entra token (Workload Identity), gets a Blob **user-delegation key** and returns a short-lived SAS scoped to that snapshot's path.
+6. The worker uploads the artifacts through the Private Endpoint. The manager marks the PodSnapshot **Ready** and sets `trigger.status.snapshotCreated`.
+
+In the portal, **Hibernate** = snapshot, wait for Ready, then delete the Sandbox (or release its claim) to free capacity.
+
+## 3. Restore
+
+![Restore sequence](img/restore-sequence.png)
+
+1. The portal creates a **new Sandbox** whose `podTemplate` carries the label `podsnapshot.aks.azure.com/restore: "true"` and the annotation `podsnapshot.aks.azure.com/restore-from: ps-…`.
+2. `agent-sandbox-controller` creates the pod, so the *requester* is the controller's ServiceAccount.
+3. The API server calls the **mutating webhook**. It resolves the snapshot, runs an authorization check for the custom **`restore`** verb against the requester, and checks that the container identity matches (names, images, commands, args). It then injects private restore annotations, restricts the pod to nodes with the **exact source VM SKU**, and adds a **scheduling gate**. The **validating webhook** protects those fields.
+4. The manager creates a stage operation. The target node's worker gets a *read capability* from the broker, downloads the artifacts from Blob into `/var/lib/kata/snapshots` (event `AKSPodRestoreStaging`), and the gate is removed.
+5. The scheduler binds the pod and the kubelet starts it. Instead of booting a kernel and starting Python, the **Kata shim restores the VM from the memory image** (event `AKSPodRestored`). The process continues from the instant of capture.
+
+If authorization or identity checks fail, the pod is rejected. If staging fails, the pod stays gated; it never silently cold-starts.
+
+## 4. The demo workload: what is a "code-interpreter session"?
+
+AI agents (coding assistants, data-analysis agents) often need a **safe place to run code they generate**: an isolated, stateful environment per user or task. OpenAI's code interpreter and Azure Container Apps dynamic sessions are examples. The demo simulates exactly that environment.
+
+**What runs in every session pod.** It is the same image and the same code for all sessions: `python3 -c <script>` from `k8s/demo/30-code-interpreter-template.yaml`.
+
+- **Bootstrap (~30 s):** builds a 300,000-entry "knowledge base" dictionary in memory and sleeps `INIT_SECONDS`. This stands in for real agent start-up such as loading tools, models, indexes or caches. `/healthz` returns 503 until it finishes, so the pod (and therefore the Sandbox) only becomes Ready afterwards.
+- **HTTP API on :8080:**
+  - `/healthz` is the readiness probe;
+  - `/state` returns the session id (random at process start), PID, boot time, uptime, guest kernel and user variables;
+  - `/exec` runs posted Python code with `exec()` in one persistent global namespace, like a Jupyter kernel.
+- **State lives only in RAM.** There is no disk or database, so the only way the state survives deletion is a **memory snapshot**.
+
+**The three session types differ only in how they were provisioned:**
+
+| Origin | What happened | Time to ready |
+|---|---|---|
+| **cold start** | New Sandbox → schedule → boot Kata micro-VM → start Python → 30 s bootstrap | ~33 s |
+| **warm-pool claim** | The pool already did the cold start in advance; the claim just hands over a Ready Sandbox, and the pool starts a replacement | ~0.4 s (claim latency) |
+| **restored** | New Sandbox from a snapshot → stage from Blob → VM resumes the captured process; no boot, no bootstrap | ~2–6 s |
+
+**The console.** You play the role of the AI agent:
+
+- **Set state / Read state / Append / Isolation / Counter** are just *example Python snippets*. Clicking one only fills the editor; nothing runs yet.
+- **▶ Execute in session** sends the editor contents to that session's `/exec` endpoint. It doesn't choose Kata: every session already runs in a Kata micro-VM, because the template sets `runtimeClassName: kata-vm-isolation-v2`. The button runs the code *inside the already-running session process*, which is how variables accumulate in memory.
+- The state panel above the editor is `/state`. After a restore, compare `session id`, `pid`, `process started` and `variables` with the values before the snapshot. If they are identical, the same process resumed. A cold start would show a new session id, a new start time, no variables, and would take ~30 s.
+
+**Suggested story:** cold start → *Set state* → **Hibernate** (the session disappears and its capacity is freed) → **Restore** → *Read state*. The values are identical, and the session was Ready in seconds instead of ~33 s. The *Isolation* snippet shows the guest kernel (`6.18.58.mshv1…`) differs from the node kernel listed on the Overview tab (`…mshv2`).
