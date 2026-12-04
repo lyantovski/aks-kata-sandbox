@@ -1,0 +1,169 @@
+# Sandbox portal: web UI + API that manages Sandboxes, warm pool claims, snapshots and restores.
+# Runs on the standard runc runtime (it is the control plane of the demo, not an untrusted workload).
+# Exposed as ClusterIP only - access it with scripts/portal.sh (kubectl port-forward).
+# Rendered with envsubst: DEMO_NAMESPACE WORKLOAD_IMAGE KATA_POOL_NAME
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: sandbox-portal
+  namespace: ${DEMO_NAMESPACE}
+automountServiceAccountToken: true
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: sandbox-portal
+  namespace: ${DEMO_NAMESPACE}
+rules:
+  - apiGroups: ["agents.x-k8s.io"]
+    resources: ["sandboxes"]
+    verbs: ["get", "list", "watch", "create", "delete", "patch"]
+  - apiGroups: ["extensions.agents.x-k8s.io"]
+    resources: ["sandboxclaims"]
+    verbs: ["get", "list", "watch", "create", "delete"]
+  - apiGroups: ["extensions.agents.x-k8s.io"]
+    resources: ["sandboxtemplates"]
+    verbs: ["get", "list"]
+  - apiGroups: ["extensions.agents.x-k8s.io"]
+    resources: ["sandboxwarmpools"]
+    verbs: ["get", "list", "watch", "patch"]
+  - apiGroups: ["podsnapshot.aks.azure.com"]
+    resources: ["podsnapshotmanualtriggers"]
+    verbs: ["get", "list", "watch", "create", "delete"]
+  - apiGroups: ["podsnapshot.aks.azure.com"]
+    resources: ["podsnapshots"]
+    verbs: ["get", "list", "watch", "delete"]
+  - apiGroups: ["podsnapshot.aks.azure.com"]
+    resources: ["podsnapshotpolicies"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods", "events"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: sandbox-portal
+  namespace: ${DEMO_NAMESPACE}
+subjects:
+  - kind: ServiceAccount
+    name: sandbox-portal
+    namespace: ${DEMO_NAMESPACE}
+roleRef:
+  kind: Role
+  name: sandbox-portal
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: sandbox-portal-reader
+rules:
+  - apiGroups: [""]
+    resources: ["nodes"]
+    verbs: ["get", "list"]
+  - apiGroups: ["node.k8s.io"]
+    resources: ["runtimeclasses"]
+    verbs: ["get", "list"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "daemonsets"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: sandbox-portal-reader
+subjects:
+  - kind: ServiceAccount
+    name: sandbox-portal
+    namespace: ${DEMO_NAMESPACE}
+roleRef:
+  kind: ClusterRole
+  name: sandbox-portal-reader
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sandbox-portal
+  namespace: ${DEMO_NAMESPACE}
+  labels:
+    app: sandbox-portal
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: sandbox-portal
+  template:
+    metadata:
+      labels:
+        app: sandbox-portal
+    spec:
+      serviceAccountName: sandbox-portal
+      enableServiceLinks: false
+      nodeSelector:
+        kubernetes.azure.com/agentpool: ${KATA_POOL_NAME}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: portal
+          image: ${WORKLOAD_IMAGE}
+          command: ["python3", "-u", "/app/server.py"]
+          env:
+            - name: DEMO_NAMESPACE
+              value: ${DEMO_NAMESPACE}
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+          ports:
+            - name: http
+              containerPort: 8000
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: app
+              mountPath: /app
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: app
+          configMap:
+            name: sandbox-portal-app
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sandbox-portal
+  namespace: ${DEMO_NAMESPACE}
+spec:
+  type: ClusterIP
+  selector:
+    app: sandbox-portal
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

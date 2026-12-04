@@ -1,47 +1,94 @@
 # AKS Kata Sandbox
 
-AKS cluster with **Kata VM Isolation v2 (preview)** and the **Agent Sandbox** cluster extension, created with Azure CLI.
+AKS cluster with **Kata VM Isolation v2 (preview)**, the **Agent Sandbox** and **Pod snapshot** cluster extensions, and a demo web portal, **Kata Sandbox Studio**. Everything is created with the Azure CLI.
 
-## What gets created
+## Demo use case: AI code-interpreter sessions
 
-| Resource | Name (default) | Notes |
+An AI agent needs an isolated place to run generated Python. Each **session** is an Agent Sandbox `Sandbox` running in its own Kata v2 micro-VM (separate guest kernel). The session keeps state such as variables, an execution history and a "knowledge base" in process memory. It also simulates an expensive agent bootstrap (`INIT_SECONDS=30`).
+
+The portal drives every operation:
+
+| Feature | How it is shown in the portal | Kubernetes resources |
 |---|---|---|
-| Resource group | `rg-sandbox-kata` | `westcentralus` |
-| VNet / subnet | `kata-vnet` / `kata-snet-aks` | `172.16.0.0/16` / `172.16.1.0/24` |
-| Managed identity | `kata-sandbox-aks-mi` | Network Contributor on the VNet |
-| AKS cluster | `sandbox-kata-aks-v2` | Azure CNI Overlay, AzureLinux, OIDC + Workload Identity |
-| System pool | `system` | 2 × `standard_d4ads_v6`, tainted `CriticalAddonsOnly=true:NoSchedule` |
-| Kata pool | `katapool` | 2 × `Standard_D4as_v6`, `--workload-runtime KataVmIsolation` |
-| Extension | `agent-sandbox` | `Microsoft.AgentSandbox` |
+| **Sandbox (cold start)** | *New cold-start session* boots a micro-VM and runs the 30 s init | `Sandbox` |
+| **Warm pool** | Pre-initialized sessions are ready, and *Claim* hands one over in under 1 s. You can scale the pool | `SandboxTemplate`, `SandboxWarmPool`, `SandboxClaim` |
+| **Snapshot** | *Snapshot* or *Hibernate* (snapshot, then delete) captures VM memory and process state to Azure Blob | `PodSnapshotPolicy`, `PodSnapshotManualTrigger`, `PodSnapshot` |
+| **Restore** | *Restore* creates a new Sandbox from the snapshot. It has the same session id, PID, boot time and variables, with no re-init | `Sandbox` with the `podsnapshot.aks.azure.com/restore-from` annotation |
+| **Isolation** | Console snippet shows the guest kernel ≠ host kernel | `runtimeClassName: kata-vm-isolation-v2` |
 
-All defaults are in [`scripts/config.sh`](scripts/config.sh) and can be overridden with environment variables.
+Measured in this environment: cold start ~33 s, warm-pool claim ~0.4 s, snapshot ~4–8 s, restore ~2–6 s.
+
+```
+┌──────────── AKS (westcentralus) ─────────────────────────────────────────────────────────┐
+│ system pool (CriticalAddonsOnly)        katapool (KataVmIsolation, Standard_D4as_v6)     │
+│  ├ pod-snapshot-broker ──WI──┐           ├ sandbox-portal (runc)  ← kubectl port-forward │
+│  └ system add-ons            │           ├ Sandbox pods (kata-vm-isolation-v2 micro-VMs) │
+│                              │           ├ agent-sandbox-controller, pod-snapshot-manager│
+│                              │           └ pod-snapshot-node-worker (DaemonSet)          │
+└──────────────────────────────┼───────────────────────────────────────────────────────────┘
+                               ▼ Private Endpoint (privatelink.blob.core.windows.net)
+                     Storage account (no shared key, no public access) ── snapshots
+```
+
+## Repository layout
+
+| Path | Purpose |
+|---|---|
+| `scripts/config.sh` | All names, sizes and CIDRs (override with environment variables) |
+| `scripts/create-env.sh` | Resource group, VNet, identity, AKS, Kata v2 pool, Agent Sandbox extension |
+| `scripts/install-pod-snapshot.sh` | Storage account, Private Endpoint and DNS, broker identity with federated credential, Pod snapshot extension |
+| `scripts/deploy-demo.sh` | Snapshot storage config and policy, restore RBAC, session template and warm pool, portal |
+| `scripts/portal.sh` | Opens the portal on http://localhost:8080 (port-forward) |
+| `scripts/verify-env.sh` | Checks the runtime class, Kata v2 nodes and Agent Sandbox APIs |
+| `scripts/reset-demo.sh` | Deletes sessions, claims and snapshots (keeps the pool and portal) |
+| `scripts/destroy-env.sh` | Deletes the whole resource group |
+| `k8s/demo/*.yaml` | Demo manifests (rendered with `envsubst`) |
+| `portal/` | Portal: `server.py` (Python stdlib, Kubernetes API via ServiceAccount) and `index.html` |
 
 ## Prerequisites
 
-- Azure CLI 2.80+ logged in (`az login`, `az account set -s <sub>`)
-- `kubectl`
-- Bash (Git Bash / WSL / Linux / macOS)
-- A [supported region](https://learn.microsoft.com/azure/aks/use-pod-sandboxing?pivots=kata-vm-isolation-v2-preview) for Kata v2
+- Azure CLI 2.85+ (`az login`, `az account set -s <sub>`), `kubectl`, Bash (Git Bash / WSL / Linux / macOS) with `envsubst`.
+- A [region with Kata v2](https://learn.microsoft.com/azure/aks/use-pod-sandboxing?pivots=kata-vm-isolation-v2-preview), Kubernetes 1.35+ and Azure Linux node image `202611.13.0` or later.
 
 ## Usage
 
 ```bash
-./scripts/create-env.sh     # create everything (~20 min), idempotent
-./scripts/verify-env.sh     # validate runtime class, Kata v2 nodes, Agent Sandbox APIs
-./scripts/destroy-env.sh    # delete the resource group
+./scripts/create-env.sh            # ~20 min, idempotent
+./scripts/verify-env.sh
+./scripts/install-pod-snapshot.sh  # ~5 min
+./scripts/deploy-demo.sh
+./scripts/portal.sh                # http://localhost:8080
 ```
 
-Override example:
+Override example: `LOCATION=uksouth RG=rg-kata-uks ./scripts/create-env.sh`.
 
-```bash
-LOCATION=uksouth RG=rg-kata-uks ./scripts/create-env.sh
-```
+### Demo walkthrough
 
-## Running workloads in Kata v2
+1. **Sessions → New cold-start session**: it takes about 30 s before the session is Ready.
+2. **Sessions → Claim from warm pool**: the session is Ready almost instantly, and the pool refills itself.
+3. **Console → Set state**: creates `secret`, `notes` and `created_at` in process memory.
+4. **Hibernate**: snapshots the session to Blob storage, then deletes it (or releases its claim).
+5. **Snapshots & restore → Restore**: the new session reports the same `session id`, `pid`, `process started` and `secret`. *Read state* proves the memory survived, and the *Startup time comparison* chart compares the three provisioning paths.
 
-Use `runtimeClassName: kata-vm-isolation-v2` in pod specs, or the Agent Sandbox `Sandbox` / `SandboxTemplate` / `SandboxWarmPool` / `SandboxClaim` CRDs.
+## Security notes
+
+- The portal is **ClusterIP only** and you reach it through `kubectl port-forward`. It has no authentication of its own, so don't expose it publicly.
+- Session pods run untrusted code in Kata micro-VMs with `automountServiceAccountToken: false` and no service links.
+- The snapshot broker uses **Workload Identity** with `Storage Blob Data Contributor` on a single storage account. Shared keys and public network access are disabled, and access goes through a Private Endpoint.
+- Restore authorization: the `agent-sandbox-controller` ServiceAccount gets the custom `restore` verb on all PodSnapshots in `sandbox-demo` only (`k8s/demo/20-restore-rbac.yaml`). As a result, anyone who can create Sandboxes in that namespace can restore any snapshot in it.
+- Snapshots contain process memory, which may include secrets. Restrict access to the storage account.
+
+## Preview limitations and gotchas
+
+- A snapshot can be restored into **one** Sandbox (the portal disables Restore after use).
+- Restored pods that set memory limits **can't be snapshotted again** (the portal disables Snapshot on them).
+- Container identity must match exactly between the source and restore pods. Warm-pool pods are created without a ServiceAccount token, so the template sets `automountServiceAccountToken: false` for every session. Otherwise restore fails with `live container identity mismatch`.
+- If Azure Policy forces `publicNetworkAccess=Disabled` on storage, the broker fails with `minting write capabilities failed`/`AuthorizationFailure`. The install script therefore always creates a Blob Private Endpoint.
+- Kata v2 nodes need the `kubernetes.azure.com/kata-vm-isolation-v2=true` label. `create-env.sh` runs `az aks update` and, if needed, a node-image upgrade.
 
 ## References
 
 - [Pod sandboxing – Kata VM isolation v2](https://learn.microsoft.com/azure/aks/use-pod-sandboxing?pivots=kata-vm-isolation-v2-preview)
 - [Agent Sandbox cluster extension](https://learn.microsoft.com/azure/aks/agent-sandbox-cluster-extension?pivots=sandbox-kata)
+- [Pod snapshot cluster extension](https://learn.microsoft.com/azure/aks/pod-snapshot-cluster-extension?pivots=sandbox-kata)
+- [kubernetes-sigs/agent-sandbox](https://github.com/kubernetes-sigs/agent-sandbox)

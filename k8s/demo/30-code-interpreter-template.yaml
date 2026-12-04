@@ -1,0 +1,110 @@
+# "Code interpreter" session: an AI-agent style sandbox that executes Python with persistent
+# in-memory state. Startup simulates expensive agent bootstrap (INIT_SECONDS) so cold start,
+# warm-pool claim and snapshot restore times are clearly different.
+#
+# The SandboxTemplate is the single source of truth: the portal copies its podTemplate for
+# cold-start and restored Sandboxes, so container identity (image/command/args) always matches.
+# Rendered with envsubst: DEMO_NAMESPACE WORKLOAD_IMAGE KATA_POOL_NAME WARM_POOL_REPLICAS
+apiVersion: extensions.agents.x-k8s.io/v1beta1
+kind: SandboxTemplate
+metadata:
+  name: code-interpreter
+  namespace: ${DEMO_NAMESPACE}
+spec:
+  podTemplate:
+    metadata:
+      labels:
+        app: code-interpreter
+    spec:
+      enableServiceLinks: false
+      # Untrusted code runs here: no Kubernetes API token. Also keeps warm-pool, cold-start and
+      # restored pods identical (container identity must match for snapshot restore).
+      automountServiceAccountToken: false
+      runtimeClassName: kata-vm-isolation-v2
+      nodeSelector:
+        kubernetes.azure.com/agentpool: ${KATA_POOL_NAME}
+      containers:
+        - name: interpreter
+          image: ${WORKLOAD_IMAGE}
+          imagePullPolicy: IfNotPresent
+          command: ["python3", "-u", "-c"]
+          args:
+            - |
+              import contextlib, io, json, os, socket, threading, time, traceback, uuid
+              from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+              BOOT = time.time()
+              SESSION = uuid.uuid4().hex[:12]
+              INIT_SECONDS = int(os.environ.get("INIT_SECONDS", "30"))
+              S = {"ready": False, "init_seconds": None, "exec_count": 0, "history": []}
+              G = {"__name__": "__sandbox__"}
+              def init():
+                  t = time.time()
+                  print(f"[{SESSION}] bootstrapping agent runtime...", flush=True)
+                  G["kb"] = {f"doc-{i}": (i * 2654435761) % 4294967296 for i in range(300000)}
+                  time.sleep(INIT_SECONDS)
+                  S["init_seconds"] = round(time.time() - t, 1)
+                  S["ready"] = True
+                  print(f"[{SESSION}] ready after {S['init_seconds']}s", flush=True)
+              def state():
+                  user = {k: repr(v)[:120] for k, v in G.items() if not k.startswith("__") and k != "kb"}
+                  return {"session_id": SESSION, "hostname": socket.gethostname(),
+                          "kernel": os.uname().release, "pid": os.getpid(), "boot_time": BOOT,
+                          "uptime_seconds": round(time.time() - BOOT, 1), "ready": S["ready"],
+                          "init_seconds": S["init_seconds"], "exec_count": S["exec_count"],
+                          "kb_docs": len(G.get("kb", {})), "variables": user, "history": S["history"][-15:]}
+              class H(BaseHTTPRequestHandler):
+                  def log_message(self, *a): pass
+                  def send(self, code, obj):
+                      b = json.dumps(obj).encode()
+                      self.send_response(code); self.send_header("Content-Type", "application/json")
+                      self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+                  def do_GET(self):
+                      if self.path == "/healthz": return self.send(200 if S["ready"] else 503, {"ready": S["ready"]})
+                      if self.path == "/state": return self.send(200, state())
+                      self.send(404, {"error": "not found"})
+                  def do_POST(self):
+                      if self.path != "/exec": return self.send(404, {"error": "not found"})
+                      if not S["ready"]: return self.send(503, {"error": "session still initializing"})
+                      code = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}").get("code", "")
+                      out, err = io.StringIO(), None
+                      try:
+                          with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                              exec(compile(code, "<session>", "exec"), G)
+                      except Exception:
+                          err = traceback.format_exc(limit=2)
+                      S["exec_count"] += 1
+                      S["history"].append({"n": S["exec_count"], "code": code[:500], "output": out.getvalue()[-2000:], "error": err})
+                      self.send(200, {"n": S["exec_count"], "output": out.getvalue(), "error": err})
+              threading.Thread(target=init, daemon=True).start()
+              ThreadingHTTPServer(("0.0.0.0", 8080), H).serve_forever()
+          env:
+            - name: INIT_SECONDS
+              value: "30"
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 2
+            failureThreshold: 1
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+---
+apiVersion: extensions.agents.x-k8s.io/v1beta1
+kind: SandboxWarmPool
+metadata:
+  name: code-interpreter-pool
+  namespace: ${DEMO_NAMESPACE}
+spec:
+  replicas: ${WARM_POOL_REPLICAS}
+  sandboxTemplateRef:
+    name: code-interpreter

@@ -1,0 +1,392 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kata Sandbox Studio · AKS</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --bg: #0f1419; --panel: #161d26; --panel2: #1c2530; --line: #273342; --text: #e6edf3; --muted: #8b9bb0;
+    --accent: #3b9eff; --green: #3fb97f; --amber: #e3a33b; --red: #ef5b5b; --violet: #a78bfa; --teal: #2dd4bf;
+    --mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 "Segoe UI", system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); }
+  header { display: flex; align-items: center; gap: 16px; padding: 14px 24px; border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 5; }
+  header h1 { font-size: 17px; margin: 0; font-weight: 600; letter-spacing: .2px; }
+  header .sub { color: var(--muted); font-size: 12.5px; }
+  header .right { margin-left: auto; display: flex; gap: 10px; align-items: center; color: var(--muted); font-size: 12.5px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); display: inline-block; }
+  .dot.off { background: var(--red); }
+  nav { display: flex; gap: 2px; padding: 0 24px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  nav button { background: none; border: 0; color: var(--muted); padding: 11px 14px; cursor: pointer; font: inherit; border-bottom: 2px solid transparent; }
+  nav button.active { color: var(--text); border-bottom-color: var(--accent); }
+  nav button .count { background: var(--panel2); border-radius: 9px; padding: 0 7px; margin-left: 6px; font-size: 11.5px; }
+  main { padding: 20px 24px 60px; max-width: 1400px; }
+  section { display: none; } section.active { display: block; }
+  .grid { display: grid; gap: 14px; }
+  .cards { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); margin-bottom: 18px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; }
+  .card .label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .6px; }
+  .card .value { font-size: 26px; font-weight: 600; margin-top: 4px; }
+  .card .hint { color: var(--muted); font-size: 12px; }
+  h2 { font-size: 15px; margin: 22px 0 10px; font-weight: 600; }
+  h2:first-child { margin-top: 0; }
+  p.lead { color: var(--muted); margin: 0 0 14px; max-width: 920px; }
+  table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; background: var(--panel2); }
+  tr:last-child td { border-bottom: 0; }
+  td.mono, .mono { font-family: var(--mono); font-size: 12.5px; }
+  .empty { color: var(--muted); text-align: center; padding: 22px; }
+  .badge { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 11.5px; font-weight: 600; border: 1px solid transparent; white-space: nowrap; }
+  .b-cold { color: #9ecbff; background: #12283f; border-color: #1f4467; }
+  .b-warm { color: var(--amber); background: #33270f; border-color: #5b4519; }
+  .b-claimed { color: var(--teal); background: #0f2f2b; border-color: #1c534c; }
+  .b-restored { color: var(--violet); background: #261d3f; border-color: #42346b; }
+  .b-ok { color: var(--green); background: #10291d; border-color: #1d4a33; }
+  .b-wait { color: var(--amber); background: #33270f; border-color: #5b4519; }
+  .b-err { color: var(--red); background: #3a1616; border-color: #642525; }
+  .b-muted { color: var(--muted); background: var(--panel2); border-color: var(--line); }
+  button.btn { background: var(--panel2); color: var(--text); border: 1px solid var(--line); padding: 6px 12px; border-radius: 6px; cursor: pointer; font: inherit; font-size: 13px; }
+  button.btn:hover:not(:disabled) { border-color: var(--accent); }
+  button.btn:disabled { opacity: .4; cursor: not-allowed; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary:hover:not(:disabled) { filter: brightness(1.1); }
+  button.danger:hover:not(:disabled) { border-color: var(--red); color: var(--red); }
+  button.sm { padding: 3px 9px; font-size: 12px; }
+  .actions { display: flex; gap: 6px; flex-wrap: wrap; }
+  .toolbar { display: flex; gap: 10px; align-items: center; margin-bottom: 14px; flex-wrap: wrap; }
+  .toolbar .spacer { flex: 1; }
+  .split { display: grid; grid-template-columns: minmax(0, 1fr) 460px; gap: 16px; align-items: start; }
+  @media (max-width: 1100px) { .split { grid-template-columns: 1fr; } }
+  .console { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px; position: sticky; top: 110px; }
+  .console h3 { margin: 0 0 8px; font-size: 14px; display: flex; gap: 8px; align-items: center; }
+  .kv { display: grid; grid-template-columns: 120px 1fr; gap: 3px 10px; font-size: 12.5px; margin-bottom: 10px; }
+  .kv div:nth-child(odd) { color: var(--muted); }
+  textarea { width: 100%; min-height: 110px; background: #0b1016; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 8px; font-family: var(--mono); font-size: 12.5px; resize: vertical; }
+  pre.out { background: #0b1016; border: 1px solid var(--line); border-radius: 6px; padding: 8px; font-family: var(--mono); font-size: 12px; max-height: 240px; overflow: auto; white-space: pre-wrap; margin: 8px 0 0; }
+  pre.out .err { color: var(--red); }
+  .snips { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
+  .bars { display: grid; gap: 8px; }
+  .bar { display: grid; grid-template-columns: 130px 1fr 70px; gap: 10px; align-items: center; font-size: 12.5px; }
+  .bar .track { background: var(--panel2); border-radius: 4px; height: 14px; overflow: hidden; }
+  .bar .fill { height: 100%; border-radius: 4px; }
+  .steps { counter-reset: s; list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+  .steps li { counter-increment: s; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px 10px 46px; position: relative; }
+  .steps li::before { content: counter(s); position: absolute; left: 14px; top: 10px; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: #fff; font-weight: 600; font-size: 12px; display: grid; place-items: center; }
+  .steps b { color: var(--text); } .steps span { color: var(--muted); }
+  .job { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin-bottom: 8px; }
+  .job ol { margin: 6px 0 0; padding-left: 18px; color: var(--muted); font-size: 12.5px; }
+  .muted { color: var(--muted); }
+  .toast { position: fixed; bottom: 18px; right: 18px; background: var(--panel2); border: 1px solid var(--line); border-left: 3px solid var(--accent); padding: 10px 14px; border-radius: 6px; max-width: 440px; z-index: 10; box-shadow: 0 6px 24px #0008; }
+  .toast.err { border-left-color: var(--red); }
+  details summary { cursor: pointer; color: var(--muted); margin: 14px 0 8px; }
+  input[type=number] { width: 64px; background: #0b1016; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; font: inherit; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Kata Sandbox Studio</h1>
+    <div class="sub">AI code-interpreter sessions on AKS · Kata VM Isolation v2 · Agent Sandbox · Pod Snapshot</div>
+  </div>
+  <div class="right"><span id="conn" class="dot"></span><span id="nsLabel">namespace: …</span><span id="updated"></span></div>
+</header>
+<nav id="tabs">
+  <button data-tab="overview" class="active">Overview</button>
+  <button data-tab="sessions">Sessions<span class="count" id="cSessions">0</span></button>
+  <button data-tab="warmpool">Warm pool<span class="count" id="cPool">0/0</span></button>
+  <button data-tab="snapshots">Snapshots &amp; restore<span class="count" id="cSnaps">0</span></button>
+  <button data-tab="activity">Activity</button>
+</nav>
+<main>
+  <!-- OVERVIEW -->
+  <section id="overview" class="active">
+    <div class="grid cards" id="ovCards"></div>
+    <h2>Demo flow</h2>
+    <ol class="steps">
+      <li><b>Cold start a session.</b> <span>Sessions → “New cold-start session”. A Kata v2 micro-VM boots and the agent runtime bootstraps (~30 s simulated init). Note its time-to-ready.</span></li>
+      <li><b>Claim from the warm pool.</b> <span>Sessions → “Claim from warm pool”. A pre-initialized Sandbox is handed over in seconds and the pool replenishes itself.</span></li>
+      <li><b>Build in-memory state.</b> <span>Open a session console and run code, e.g. <code>secret = random.random()</code>. State lives only in process memory inside the micro-VM.</span></li>
+      <li><b>Hibernate.</b> <span>Snapshot the session (Kata VM memory + CPU state → Azure Blob) and delete it to free capacity.</span></li>
+      <li><b>Resume from snapshot.</b> <span>Snapshots → Restore. The new Sandbox resumes the same process: same session id, PID, boot time and variables — without re-running init.</span></li>
+    </ol>
+    <h2>Kubernetes nodes</h2>
+    <table><thead><tr><th>Node</th><th>Pool</th><th>VM size</th><th>Runtime</th><th>Host kernel</th><th>Status</th></tr></thead><tbody id="ovNodes"></tbody></table>
+    <h2>Platform components</h2>
+    <table><thead><tr><th>Namespace</th><th>Component</th><th>Kind</th><th>Ready</th></tr></thead><tbody id="ovComps"></tbody></table>
+    <h2>Runtime classes &amp; snapshot policies</h2>
+    <table><thead><tr><th>Name</th><th>Type</th><th>Detail</th></tr></thead><tbody id="ovRc"></tbody></table>
+  </section>
+
+  <!-- SESSIONS -->
+  <section id="sessions">
+    <div class="toolbar">
+      <button class="btn primary" onclick="act('POST','/api/sessions',{},'Cold-start session requested')">＋ New cold-start session</button>
+      <button class="btn" onclick="act('POST','/api/claims',{},'Claim submitted to warm pool')">⚡ Claim from warm pool</button>
+      <span class="spacer"></span><span class="muted" id="sessHint"></span>
+    </div>
+    <div class="split">
+      <div>
+        <table><thead><tr><th>Session</th><th>Origin</th><th>Status</th><th>Time to ready</th><th>Node / IP</th><th>Actions</th></tr></thead><tbody id="sessRows"></tbody></table>
+        <h2>Startup time comparison</h2>
+        <p class="lead">Average time-to-ready per provisioning path. Cold start = Sandbox created → Ready. Warm-pool claim = SandboxClaim created → Ready. Restore = restored Sandbox created → Ready (includes snapshot staging from Blob).</p>
+        <div class="card"><div class="bars" id="bars"></div></div>
+      </div>
+      <div class="console" id="console"><div class="muted">Select <b>Console</b> on a ready session to inspect its in-memory state and run code inside the Kata micro-VM.</div></div>
+    </div>
+  </section>
+
+  <!-- WARM POOL -->
+  <section id="warmpool">
+    <p class="lead">A <b>SandboxTemplate</b> defines the code-interpreter environment; the <b>SandboxWarmPool</b> keeps pre-booted, pre-initialized Sandboxes ready; each <b>SandboxClaim</b> takes one for an agent session and the pool replenishes.</p>
+    <div class="grid cards" id="poolCards"></div>
+    <div class="toolbar">
+      <span>Pool size</span><input type="number" id="poolSize" min="0" max="10">
+      <button class="btn" onclick="scalePool()">Scale</button>
+      <button class="btn primary" onclick="act('POST','/api/claims',{},'Claim submitted to warm pool')">⚡ Claim session</button>
+    </div>
+    <h2>Claims</h2>
+    <table><thead><tr><th>Claim</th><th>Assigned Sandbox</th><th>Status</th><th>Claim → ready</th><th>Created</th><th></th></tr></thead><tbody id="claimRows"></tbody></table>
+  </section>
+
+  <!-- SNAPSHOTS -->
+  <section id="snapshots">
+    <p class="lead">Pod snapshots capture the full runtime state of a Kata v2 pod (guest memory, processes) to Azure Blob storage via the snapshot broker. Restoring creates a <b>new Sandbox</b> annotated with <code>podsnapshot.aks.azure.com/restore-from</code>; the Agent Sandbox controller is authorized with the custom <code>restore</code> verb. In this preview a snapshot can be restored into one Sandbox, and restored pods with memory limits can't be snapshotted again.</p>
+    <h2>Snapshot jobs</h2>
+    <div id="jobs"></div>
+    <h2>Pod snapshots</h2>
+    <table><thead><tr><th>Snapshot</th><th>Source session</th><th>Status</th><th>Created</th><th>Restored into</th><th>Actions</th></tr></thead><tbody id="snapRows"></tbody></table>
+    <details><summary>Manual triggers (PodSnapshotManualTrigger)</summary>
+      <table><thead><tr><th>Trigger</th><th>Target pod</th><th>Triggered</th><th>Snapshot</th><th>Created</th></tr></thead><tbody id="trigRows"></tbody></table>
+    </details>
+  </section>
+
+  <!-- ACTIVITY -->
+  <section id="activity">
+    <p class="lead">Kubernetes events in the demo namespace (look for <code>AKSPodRestored</code> on restored pods).</p>
+    <table><thead><tr><th>Time</th><th>Type</th><th>Reason</th><th>Object</th><th>Message</th></tr></thead><tbody id="evRows"></tbody></table>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const ago = (iso) => { if (!iso) return ""; const s = Math.max(0, (Date.now() - new Date(iso)) / 1000); return s < 60 ? `${s|0}s ago` : s < 3600 ? `${(s/60)|0}m ago` : `${(s/3600)|0}h ago`; };
+const secs = (v) => v == null ? "—" : `${v}s`;
+let state = { sessions: [], pool: { claims: [] }, snaps: { snapshots: [], triggers: [], jobs: [] }, overview: null };
+let selected = null, consoleOut = [], busy = new Set();
+
+function toast(msg, err) {
+  const t = document.createElement("div"); t.className = "toast" + (err ? " err" : ""); t.textContent = msg;
+  document.body.appendChild(t); setTimeout(() => t.remove(), err ? 7000 : 3500);
+}
+async function api(method, url, body) {
+  const r = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+async function act(method, url, body, okMsg) {
+  try { const r = await api(method, url, body); if (okMsg) toast(okMsg + (r.name ? `: ${r.name}` : "")); refresh(); return r; }
+  catch (e) { toast(e.message, true); }
+}
+
+document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("#tabs button").forEach(x => x.classList.toggle("active", x === b));
+  document.querySelectorAll("main section").forEach(s => s.classList.toggle("active", s.id === b.dataset.tab));
+  if (b.dataset.tab === "activity") loadEvents();
+});
+
+const originBadge = (o) => ({ "cold-start": '<span class="badge b-cold">cold start</span>', "standalone": '<span class="badge b-cold">standalone</span>',
+  "warm-pool": '<span class="badge b-warm">warm pool · idle</span>', "claimed": '<span class="badge b-claimed">warm-pool claim</span>',
+  "restored": '<span class="badge b-restored">restored</span>' }[o] || `<span class="badge b-muted">${esc(o)}</span>`);
+function statusBadge(x) {
+  if (x.deleting) return '<span class="badge b-muted">deleting</span>';
+  if (x.ready) return '<span class="badge b-ok">Ready</span>';
+  return `<span class="badge b-wait" title="${esc(x.message)}">${esc(x.reason || x.podPhase || "Pending")}</span>`;
+}
+
+function renderOverview(o) {
+  $("nsLabel").textContent = `namespace: ${o.namespace}`;
+  const kata = o.nodes.filter(n => n.kataV2), sess = state.sessions.filter(s => s.origin !== "warm-pool");
+  const snapsReady = state.snaps.snapshots.filter(s => s.ready).length;
+  $("ovCards").innerHTML = [
+    ["Kata v2 nodes", `${kata.filter(n => n.ready).length}/${kata.length}`, "kata-vm-isolation-v2 capable"],
+    ["Active sessions", sess.length, `${sess.filter(s => s.ready).length} ready`],
+    ["Warm pool", `${state.pool.readyReplicas ?? 0}/${state.pool.replicas ?? 0}`, "ready / desired"],
+    ["Snapshots", state.snaps.snapshots.length, `${snapsReady} ready in Azure Blob`],
+  ].map(([l, v, h]) => `<div class="card"><div class="label">${l}</div><div class="value">${v}</div><div class="hint">${h}</div></div>`).join("");
+  $("ovNodes").innerHTML = o.nodes.map(n => `<tr><td class="mono">${esc(n.name)}</td><td>${esc(n.pool)}</td><td>${esc(n.vmSize)}</td>
+    <td>${n.kataV2 ? '<span class="badge b-restored">Kata v2</span>' : n.kata ? '<span class="badge b-cold">Kata v1</span>' : '<span class="badge b-muted">runc</span>'}</td>
+    <td class="mono">${esc(n.kernel)}</td><td>${n.ready ? '<span class="badge b-ok">Ready</span>' : '<span class="badge b-err">NotReady</span>'}</td></tr>`).join("");
+  $("ovComps").innerHTML = o.components.map(c => `<tr><td>${esc(c.namespace)}</td><td class="mono">${esc(c.name)}</td><td>${esc(c.kind)}</td>
+    <td>${c.ready >= c.desired && c.desired > 0 ? '<span class="badge b-ok">' : '<span class="badge b-wait">'}${c.ready}/${c.desired}</span></td></tr>`).join("")
+    || '<tr><td colspan="4" class="empty">No extension components found</td></tr>';
+  $("ovRc").innerHTML = o.runtimeClasses.map(r => `<tr><td class="mono">${esc(r.name)}</td><td>RuntimeClass</td><td>handler: <span class="mono">${esc(r.handler)}</span></td></tr>`).join("")
+    + o.policies.map(p => `<tr><td class="mono">${esc(p.name)}</td><td>PodSnapshotPolicy</td><td>${esc(p.trigger)} · ${p.ready ? '<span class="badge b-ok">Ready</span>' : '<span class="badge b-wait">NotReady</span>'}</td></tr>`).join("");
+}
+
+function claimLatency(sbxName) { const c = (state.pool.claims || []).find(c => c.sandbox === sbxName); return c ? c.secondsToReady : null; }
+
+function renderSessions() {
+  const rows = state.sessions.filter(s => s.origin !== "warm-pool");
+  $("cSessions").textContent = rows.length;
+  $("sessHint").textContent = `${state.sessions.filter(s => s.origin === "warm-pool" && s.ready).length} idle warm Sandboxes available`;
+  $("sessRows").innerHTML = rows.map(s => {
+    const ttr = s.origin === "claimed" ? claimLatency(s.name) : s.secondsToReady;
+    const can = s.ready && !s.deleting && !busy.has(s.name);
+    const snapOk = can && s.origin !== "restored";
+    const snapTitle = s.origin === "restored" ? "Restored pods with memory limits can't be snapshotted again (preview limitation)" : "";
+    return `<tr${selected === s.name ? ' style="background:#1a2633"' : ""}>
+      <td class="mono">${esc(s.name)}${s.claim ? `<div class="muted">claim ${esc(s.claim)}</div>` : ""}${s.restoreFrom ? `<div class="muted">from ${esc(s.restoreFrom)}</div>` : ""}</td>
+      <td>${originBadge(s.origin)}</td><td>${statusBadge(s)}</td><td>${secs(ttr)}</td>
+      <td class="mono">${esc(s.node || "")}<div class="muted">${esc(s.podIP || "")}</div></td>
+      <td><div class="actions">
+        <button class="btn sm" ${s.ready ? "" : "disabled"} onclick="openConsole('${esc(s.name)}')">Console</button>
+        <button class="btn sm" ${snapOk ? "" : "disabled"} title="${snapTitle}" onclick="snap('${esc(s.name)}','snapshot')">Snapshot</button>
+        <button class="btn sm" ${snapOk ? "" : "disabled"} title="${snapTitle || "Snapshot, then delete the session"}" onclick="snap('${esc(s.name)}','hibernate')">Hibernate</button>
+        <button class="btn sm danger" ${s.deleting ? "disabled" : ""} onclick="delSession('${esc(s.name)}','${esc(s.claim || "")}')">Delete</button>
+      </div></td></tr>`;
+  }).join("") || '<tr><td colspan="6" class="empty">No sessions yet — create a cold-start session or claim one from the warm pool.</td></tr>';
+
+  const groups = { "Cold start": [], "Warm-pool claim": [], "Snapshot restore": [] };
+  rows.forEach(s => {
+    if (s.origin === "cold-start" || s.origin === "standalone") s.secondsToReady != null && groups["Cold start"].push(s.secondsToReady);
+    else if (s.origin === "claimed") { const v = claimLatency(s.name); v != null && groups["Warm-pool claim"].push(v); }
+    else if (s.origin === "restored") s.secondsToReady != null && groups["Snapshot restore"].push(s.secondsToReady);
+  });
+  const avg = Object.fromEntries(Object.entries(groups).map(([k, v]) => [k, v.length ? +(v.reduce((a, b) => a + b, 0) / v.length).toFixed(1) : null]));
+  const max = Math.max(1, ...Object.values(avg).filter(v => v != null));
+  const colors = { "Cold start": "var(--accent)", "Warm-pool claim": "var(--teal)", "Snapshot restore": "var(--violet)" };
+  $("bars").innerHTML = Object.entries(avg).map(([k, v]) => `<div class="bar"><div>${k}</div><div class="track"><div class="fill" style="width:${v == null ? 0 : (v / max * 100)}%;background:${colors[k]}"></div></div>
+    <div class="mono">${v == null ? "no data" : v + "s"} <span class="muted">(${groups[k].length})</span></div></div>`).join("");
+}
+
+function renderPool() {
+  const p = state.pool;
+  $("cPool").textContent = p.exists ? `${p.readyReplicas ?? 0}/${p.replicas}` : "—";
+  if (!p.exists) { $("poolCards").innerHTML = '<div class="card">Warm pool not found</div>'; return; }
+  if (document.activeElement !== $("poolSize")) $("poolSize").value = p.replicas;
+  const idle = state.sessions.filter(s => s.origin === "warm-pool");
+  $("poolCards").innerHTML = [
+    ["Pool", p.name, `template: ${p.template}`], ["Ready / desired", `${p.readyReplicas ?? 0}/${p.replicas}`, "pre-initialized Sandboxes"],
+    ["Idle Sandboxes", idle.length, idle.map(s => s.name).join(", ") || "—"], ["Active claims", p.claims.length, "agent sessions"],
+  ].map(([l, v, h]) => `<div class="card"><div class="label">${l}</div><div class="value" style="font-size:${String(v).length > 12 ? 16 : 26}px">${esc(v)}</div><div class="hint mono">${esc(h)}</div></div>`).join("");
+  $("claimRows").innerHTML = p.claims.map(c => `<tr><td class="mono">${esc(c.name)}</td><td class="mono">${esc(c.sandbox || "—")}</td>
+    <td>${statusBadge(c)}</td><td>${secs(c.secondsToReady)}</td><td>${ago(c.created)}</td>
+    <td><button class="btn sm danger" ${c.deleting ? "disabled" : ""} onclick="act('DELETE','/api/claims/${esc(c.name)}',null,'Claim released')">Release</button></td></tr>`).join("")
+    || '<tr><td colspan="6" class="empty">No claims</td></tr>';
+}
+
+function renderSnaps() {
+  const d = state.snaps;
+  $("cSnaps").textContent = d.snapshots.length;
+  $("jobs").innerHTML = d.jobs.map(j => `<div class="job"><b>${j.kind === "hibernate" ? "Hibernate" : "Snapshot"}</b> <span class="mono">${esc(j.sandbox)}</span>
+    ${j.status === "running" ? '<span class="badge b-wait">running</span>' : j.status === "succeeded" ? '<span class="badge b-ok">succeeded</span>' : '<span class="badge b-err">failed</span>'}
+    <span class="muted">${j.finished ? ((j.finished - j.started).toFixed(1) + "s") : ((Date.now() / 1000 - j.started).toFixed(0) + "s elapsed")}</span>
+    <ol>${j.steps.map(s => `<li>${esc(s.msg)}</li>`).join("")}</ol></div>`).join("") || '<div class="muted">No snapshot jobs in this portal session.</div>';
+  $("snapRows").innerHTML = d.snapshots.map(s => {
+    const used = s.restoredInto.length > 0;
+    const src = s.source.sandbox || s.source.pod || "—";
+    return `<tr><td class="mono">${esc(s.name)}</td><td class="mono">${esc(src)}</td>
+      <td>${s.deleting ? '<span class="badge b-muted">deleting</span>' : s.ready ? '<span class="badge b-ok">Ready</span>' : `<span class="badge b-wait" title="${esc(s.message)}">${esc(s.reason || "Pending")}</span>`}</td>
+      <td>${ago(s.created)}</td><td class="mono">${s.restoredInto.map(esc).join(", ") || "—"}</td>
+      <td><div class="actions">
+        <button class="btn sm primary" ${s.ready && !used && !s.deleting ? "" : "disabled"} title="${used ? "This preview restores a snapshot into one Sandbox only" : ""}" onclick="restore('${esc(s.name)}','${esc(s.source.sandbox || "")}')">Restore</button>
+        <button class="btn sm danger" ${s.deleting ? "disabled" : ""} onclick="delSnap('${esc(s.name)}')">Delete</button>
+        <button class="btn sm" onclick='showJson(${JSON.stringify(JSON.stringify({spec: s.spec, status: s.status}))})'>YAML-ish</button>
+      </div></td></tr>`;
+  }).join("") || '<tr><td colspan="6" class="empty">No snapshots yet — use Snapshot or Hibernate on a session.</td></tr>';
+  $("trigRows").innerHTML = d.triggers.map(t => `<tr><td class="mono">${esc(t.name)}</td><td class="mono">${esc(t.targetPod)}</td>
+    <td>${t.triggered ? '<span class="badge b-ok">True</span>' : t.failed ? `<span class="badge b-err" title="${esc(t.failed)}">Failed</span>` : '<span class="badge b-wait">pending</span>'}</td><td class="mono">${esc(t.snapshot || "—")}</td><td>${ago(t.created)}</td></tr>`).join("")
+    || '<tr><td colspan="5" class="empty">No triggers</td></tr>';
+}
+
+function showJson(s) { const w = window.open("", "_blank"); w.document.write("<pre style='font:12px monospace'>" + esc(JSON.stringify(JSON.parse(s), null, 2)) + "</pre>"); }
+
+async function snap(name, kind) {
+  busy.add(name);
+  const r = await act("POST", `/api/sessions/${name}/${kind}`, {}, kind === "hibernate" ? "Hibernating session" : "Snapshot started");
+  if (r) document.querySelector('#tabs button[data-tab="snapshots"]').click();
+  setTimeout(() => busy.delete(name), 3000);
+}
+async function restore(snapName, source) {
+  const name = prompt("Name for the restored session:", (source ? source.replace(/^(restored-)+/, "") + "-resumed" : "restored-" + Math.random().toString(16).slice(2, 7)).slice(0, 50));
+  if (!name) return;
+  const r = await act("POST", "/api/restore", { snapshot: snapName, name, source }, "Restore requested");
+  if (r) document.querySelector('#tabs button[data-tab="sessions"]').click();
+}
+function delSession(name, claim) {
+  if (!confirm(`Delete session ${name}?`)) return;
+  if (claim) act("DELETE", `/api/claims/${claim}`, null, "Claim released");
+  else act("DELETE", `/api/sessions/${name}`, null, "Session deleted");
+  if (selected === name) { selected = null; $("console").innerHTML = '<div class="muted">Session deleted.</div>'; }
+}
+function delSnap(name) { if (confirm(`Delete snapshot ${name} (removes blob data)?`)) act("DELETE", `/api/snapshots/${name}`, null, "Snapshot deleted"); }
+function scalePool() { act("POST", "/api/warmpool/scale", { replicas: +$("poolSize").value }, "Warm pool scaled"); }
+
+// ---------- console ----------
+const SNIPPETS = {
+  "Set state": "import random, datetime\nsecret = random.random()\ncreated_at = datetime.datetime.now().isoformat()\nnotes = ['agent step 1: analyzed repo']\nprint('secret =', secret)",
+  "Read state": "print('secret     =', secret)\nprint('created_at =', created_at)\nprint('notes      =', notes)",
+  "Append": "notes.append(f'agent step {len(notes)+1}')\nprint(notes)",
+  "Isolation": "import os, platform\nprint('guest kernel:', platform.release())\nprint('cpus:', os.cpu_count())\nprint(open('/proc/meminfo').readline().strip())",
+  "Counter": "counter = globals().get('counter', 0) + 1\nprint('counter =', counter)",
+};
+function openConsole(name) { selected = name; consoleOut = []; renderConsoleShell(); loadState(); renderSessions(); }
+function renderConsoleShell() {
+  $("console").innerHTML = `<h3>Console <span class="mono">${esc(selected)}</span><span class="spacer" style="flex:1"></span><button class="btn sm" onclick="loadState()">↻</button></h3>
+    <div class="kv" id="kv"><div>state</div><div class="muted">loading…</div></div>
+    <div class="snips">${Object.keys(SNIPPETS).map(k => `<button class="btn sm" onclick="setSnip('${k}')">${k}</button>`).join("")}</div>
+    <textarea id="code" spellcheck="false" placeholder="Python code — Ctrl+Enter to run">${esc(SNIPPETS["Set state"])}</textarea>
+    <div class="toolbar" style="margin:8px 0 0"><button class="btn primary" onclick="runCode()">▶ Run in sandbox</button><span class="muted">runs inside the Kata micro-VM</span></div>
+    <pre class="out" id="out"></pre>`;
+  $("code").addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); runCode(); } });
+}
+function setSnip(k) { $("code").value = SNIPPETS[k]; }
+async function loadState() {
+  if (!selected) return;
+  try {
+    const s = await api("GET", `/api/sessions/${selected}/state`);
+    const vars = Object.entries(s.variables || {}).map(([k, v]) => `${k} = ${v}`).join("\n") || "—";
+    $("kv").innerHTML = [["session id", s.session_id], ["pid", s.pid], ["hostname", s.hostname], ["guest kernel", s.kernel],
+      ["process started", new Date(s.boot_time * 1000).toLocaleString()], ["uptime", s.uptime_seconds + "s"],
+      ["agent init", s.ready ? `done in ${s.init_seconds}s` : "initializing…"], ["kb docs loaded", s.kb_docs], ["exec count", s.exec_count]]
+      .map(([k, v]) => `<div>${k}</div><div class="mono">${esc(v)}</div>`).join("") + `<div>variables</div><div class="mono" style="white-space:pre-wrap">${esc(vars)}</div>`;
+  } catch (e) { $("kv").innerHTML = `<div>state</div><div style="color:var(--red)">${esc(e.message)}</div>`; }
+}
+async function runCode() {
+  const code = $("code").value;
+  try {
+    const r = await api("POST", `/api/sessions/${selected}/exec`, { code });
+    consoleOut.push(`<span class="muted">[${r.n ?? "?"}] &gt;&gt;&gt; ${esc(code.split("\n")[0])}${code.includes("\n") ? " …" : ""}</span>\n${esc(r.output || "")}${r.error ? `<span class="err">${esc(r.error)}</span>` : ""}`);
+  } catch (e) { consoleOut.push(`<span class="err">${esc(e.message)}</span>`); }
+  $("out").innerHTML = consoleOut.slice(-12).join("\n"); $("out").scrollTop = 1e9; loadState();
+}
+
+// ---------- polling ----------
+async function loadEvents() {
+  try {
+    const ev = await api("GET", "/api/events");
+    $("evRows").innerHTML = ev.map(e => `<tr><td>${ago(e.time)}</td><td>${e.type === "Warning" ? '<span class="badge b-err">Warning</span>' : '<span class="badge b-muted">Normal</span>'}</td>
+      <td class="mono">${esc(e.reason)}${e.count > 1 ? ` ×${e.count}` : ""}</td><td class="mono">${esc(e.object)}</td><td>${esc(e.message)}</td></tr>`).join("") || '<tr><td colspan="5" class="empty">No events</td></tr>';
+  } catch (e) { /* ignore */ }
+}
+let tick = 0;
+async function refresh() {
+  try {
+    const [sessions, pool, snaps] = await Promise.all([api("GET", "/api/sessions"), api("GET", "/api/warmpool"), api("GET", "/api/snapshots")]);
+    Object.assign(state, { sessions, pool, snaps });
+    if (tick++ % 5 === 0 || !state.overview) state.overview = await api("GET", "/api/overview");
+    renderOverview(state.overview); renderSessions(); renderPool(); renderSnaps();
+    if ($("activity").classList.contains("active")) loadEvents();
+    $("conn").className = "dot"; $("updated").textContent = "updated " + new Date().toLocaleTimeString();
+  } catch (e) { $("conn").className = "dot off"; $("updated").textContent = e.message; }
+}
+refresh(); setInterval(refresh, 3000);
+</script>
+</body>
+</html>

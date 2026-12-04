@@ -1,0 +1,28 @@
+# Restore authorization. For Sandbox restores the admission actor is the Agent Sandbox controller,
+# so it gets the custom "restore" verb on PodSnapshots in the demo namespace only.
+# NOTE: namespace-wide (no resourceNames) because the portal creates snapshots dynamically.
+# Anyone who can create Sandboxes in this namespace can therefore restore any snapshot in it.
+# Rendered with envsubst: DEMO_NAMESPACE
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: code-interpreter-snapshot-restorer
+  namespace: ${DEMO_NAMESPACE}
+rules:
+  - apiGroups: ["podsnapshot.aks.azure.com"]
+    resources: ["podsnapshots"]
+    verbs: ["restore"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent-sandbox-controller-restorer
+  namespace: ${DEMO_NAMESPACE}
+subjects:
+  - kind: ServiceAccount
+    name: agent-sandbox-controller
+    namespace: agent-sandbox-system
+roleRef:
+  kind: Role
+  name: code-interpreter-snapshot-restorer
+  apiGroup: rbac.authorization.k8s.io

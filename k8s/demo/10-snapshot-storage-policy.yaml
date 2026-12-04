@@ -1,0 +1,34 @@
+# Snapshot storage backend (cluster-scoped), demo namespace and manual snapshot policy.
+# Rendered with envsubst: STORAGE_ACCOUNT STORAGE_CONTAINER DEMO_NAMESPACE
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ${DEMO_NAMESPACE}
+  labels:
+    app.kubernetes.io/part-of: aks-kata-sandbox-demo
+---
+apiVersion: podsnapshot.aks.azure.com/v1alpha1
+kind: PodSnapshotStorageConfig
+metadata:
+  name: code-interpreter-storage
+spec:
+  snapshotStorageConfig:
+    azureBlob:
+      account: ${STORAGE_ACCOUNT}
+      container: ${STORAGE_CONTAINER}
+      prefix: ${DEMO_NAMESPACE}
+---
+apiVersion: podsnapshot.aks.azure.com/v1alpha1
+kind: PodSnapshotPolicy
+metadata:
+  name: code-interpreter-policy
+  namespace: ${DEMO_NAMESPACE}
+spec:
+  storageConfigName: code-interpreter-storage
+  selector:
+    matchLabels:
+      app: code-interpreter
+  triggerConfig:
+    type: manual
+    # Keep the source session running after capture; the portal deletes it for "hibernate".
+    postCheckpoint: resume
