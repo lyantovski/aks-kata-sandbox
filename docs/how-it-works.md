@@ -150,8 +150,10 @@ There are two layers: what Kata v2 gives the VM in the first place, and what the
 
 This matches the docs' advice to use `emptyDir` with `medium: Memory` for Kata v2. For now, treat volumes in Kata v2 as read-at-start inputs, not durable storage.
 
+For comparison, under **Kata v1 (`kata-vm-isolation`)** a PVC is a live `virtiofs` mount and writes reach the Azure Disk (verified). v1, however, doesn't support Pod snapshot. **Today you can have a live PVC (v1) or snapshot/restore (v2), but not both.** The `Sandbox` API itself can declare disks (`spec.volumeClaimTemplates`); the limitation is in the Kata v2 runtime.
+
 **Design guidance:**
-- A snapshot is a **point-in-time copy of one pod's memory and container filesystem**. It isn't a volume backup or an application-consistent backup. The docs say so explicitly.
+- A snapshot is a **point-in-time copy of one pod's memory and container filesystem**. It never includes PVC data. It isn't a volume backup or an application-consistent backup; the docs say so explicitly.
 - Keep scratch data in memory (`emptyDir medium: Memory`) if it should travel with the snapshot.
 - Put durable data in an **external service** (Blob, database, Azure Files over the network from inside the app) and make the app reconnect after resume. Restore doesn't preserve external connections or leases.
-- When a real volume works (for example with `kata-vm-isolation` v1 or a future v2 release), note that restore pairs **old memory with the volume's current contents**. Without care, the app sees data newer than its own memory.
+- When v2 supports live volumes, restore will pair **old memory with the volume's current contents**. For a consistent pair you'd quiesce the app, take a CSI `VolumeSnapshot` and a pod snapshot together, then restore both. That orchestration is up to you; the extension doesn't coordinate it.
