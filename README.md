@@ -19,7 +19,7 @@ This repo runs isolated AI-agent workloads on **Azure Kubernetes Service**. Ever
 | **Shows** | Cold start vs **warm pool**, **snapshot / hibernate** and **restore** with state verification | Warm-pool claim per task, an LLM driving the sandbox, live VNC, a real GitHub PR, the sandbox deleted afterwards |
 | **Azure services** | Blob Storage for snapshots (Private Endpoint), Workload Identity | Azure OpenAI in Foundry, Key Vault (Private Endpoint), Workload Identity |
 | **Namespace · portal** | `sandbox-demo` · http://localhost:8080 | `agent-workspaces` · http://localhost:8081 |
-| **Docs** | [How it works](docs/how-it-works.md) · [Portal walkthrough](docs/portal-walkthrough.md) | [Agent Workspaces](docs/agent-workspaces.md) |
+| **Docs** | [How it works](docs/how-it-works.md) · [Portal walkthrough](docs/portal-walkthrough.md) | [Agent Workspaces](docs/agent-workspaces.md) · [Network egress](docs/network-egress.md) |
 
 **Contents**
 1. [Building blocks](#1-building-blocks)
@@ -309,6 +309,7 @@ Manifests in `k8s/` are templates rendered by the solution's `deploy.sh` (envsub
 - Sandbox pods run untrusted code in Kata micro-VMs with `automountServiceAccountToken: false` and no Azure identity.
 - Azure Policy in this subscription forces `publicNetworkAccess=Disabled` on Storage and Key Vault, so both are reached through Private Endpoints in `kata-snet-pe`.
 - Consider adding a NetworkPolicy that restricts sandbox egress for production use.
+- **Network boundaries:** the cluster has **no network-policy engine** today, so sandbox egress is unrestricted. Kata isolates the kernel, not the network. See [docs/network-egress.md](docs/network-egress.md) for the threat model, best practices (default deny, block IMDS/API server/private endpoints, per-scenario FQDN allowlists) and options: Calico + allowlist egress proxy on the current CNI, Cilium + ACNS `toFQDNs`/L7 policy, or Azure Firewall.
 
 **Solution 1**
 - The snapshot broker uses **Workload Identity** with `Storage Blob Data Contributor` on a single storage account. Shared keys and public network access are disabled.

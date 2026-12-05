@@ -154,4 +154,5 @@ After review, **Release** deletes the claim and the pipeline ends with *workspac
 - **Disks**: as in solution 1, Kata v2 copies disk-backed volumes into guest RAM, so the cloned repo lives in the VM's memory. That's fine for disposable per-request workspaces. Push results out (as the PR does) before the VM is deleted.
 - **`kubectl port-forward`** to the portal can drop when a long-lived VNC or VS Code websocket closes abruptly. `scripts/agent-workspaces/run.sh` reconnects automatically.
 - Task history is in memory. Restarting the portal forgets tasks and releases their workspaces.
+- **Egress is unrestricted.** The cluster has no network-policy engine, so a browser or coding agent can reach any host. See [network-egress.md](network-egress.md) for per-scenario allowlists (Calico + egress proxy, Cilium FQDN/L7, Azure Firewall) and best practices.
 - Image size: about 3.4 GB compressed. Keep the pre-pull DaemonSet so new Kata nodes are ready before the first claim.
