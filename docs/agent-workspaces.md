@@ -9,6 +9,22 @@ Agent Workspaces is a second, independent demo that runs next to Kata Sandbox St
 
 Example result: [lyantovski/aks-store-demo#10](https://github.com/lyantovski/aks-store-demo/pull/10). The agent added `GET /version` and a tap test to `order-service`, and the tests passed inside the sandbox. The whole task took 70 s, including the PR.
 
+## Demo videos
+
+| Browser / computer-use agent (3:43) | Coding agent, one sandbox per request (4:49) |
+|---|---|
+| [![Browser agent demo](videos/browser-agent-demo.png)](videos/browser-agent-demo.mp4) | [![Coding agent demo](videos/coding-agent-demo.png)](videos/coding-agent-demo.mp4) |
+
+Each video walks through the architecture and the flow diagram, lists the Kubernetes resources, and then runs the task live in the portal. A live `kubectl` panel shows the warm pool, claim, sandbox and Kata pod as they change. What each container does is described in [apps/README.md](../apps/README.md). To re-record: [`videos/record_demos.py`](videos/record_demos.py).
+
+## Containers
+
+| Container | Runtime | Role |
+|---|---|---|
+| [orchestrator](../apps/agent-workspaces/orchestrator/) (`Deployment workspaces-portal`) | runc, trusted | UI + agent loop; Azure OpenAI, Key Vault and GitHub via its credentials; proxies VNC and VS Code |
+| [aio-workspace](../apps/agent-workspaces/aio-workspace/) (`SandboxTemplate aio-workspace` → one `SandboxClaim` per task) | Kata v2 VM, untrusted | Chromium, shell, files, VS Code, VNC, MCP on :8080 behind the API key; no credentials |
+| `aio-prepull` (`DaemonSet`) | runc | Keeps the 3.4 GB AIO image cached on every Kata node |
+
 ## Architecture
 
 ![Agent Workspaces architecture](img/architecture-workspaces.png)

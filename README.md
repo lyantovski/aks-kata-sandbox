@@ -109,6 +109,15 @@ All delete scripts ask for confirmation (`-y` skips it). Deleting one solution n
 
 ### Container images
 
+**What each container does.** See [apps/README.md](apps/README.md) for the overview. Each container folder also has its own README covering its purpose, runtime, the Kubernetes objects that create it, identity, APIs and build.
+
+| Container | Runtime | What it does |
+|---|---|---|
+| [Solution 1 portal](apps/sandbox-studio/portal/) | runc (trusted) | Web UI + API: creates `Sandbox`, `SandboxClaim`, `PodSnapshotManualTrigger` and restore Sandboxes; proxies the console to sessions |
+| [Solution 1 session](apps/sandbox-studio/session/) | **Kata v2 VM** (untrusted) | The code interpreter: runs Python and keeps notes, variables, a background task and a journal in memory, so snapshot/restore is verifiable |
+| [Solution 2 orchestrator](apps/agent-workspaces/orchestrator/) | runc (trusted) | Web UI + agent loop: Azure OpenAI ⇄ AIO API, GitHub PRs with the token from Key Vault, VNC/VS Code proxy. Only holder of credentials |
+| [Solution 2 AIO workspace](apps/agent-workspaces/aio-workspace/) | **Kata v2 VM** (untrusted) | The agent's computer: Chromium, shell, files, VS Code, VNC, MCP. One per task, no credentials |
+
 Each container has its own Dockerfile next to its code in `apps/<solution>/<container>/`:
 
 | Image | Dockerfile | Runs | Default deployment (no registry) |
@@ -197,6 +206,17 @@ The step-by-step text and a before/after data table are in [docs/portal-walkthro
 |---|---|---|
 | **Browser / computer-use agent** | claim → navigate, read, click, fill, screenshots (vision) → answer → keep for a human follow-up (Live VNC, VS Code) or release | Answer with cited URLs, step log, live screenshots |
 | **Coding agent: one sandbox per request** | claim → public `git clone` → the agent edits code and runs the tests in the VM → the orchestrator opens a PR → **SandboxClaim deleted**. Optionally the workspace is **kept for review in VS Code** and deleted on *Release* | A real PR, for example [lyantovski/aks-store-demo#10](https://github.com/lyantovski/aks-store-demo/pull/10) (`GET /version` and a tap test, 70 s end to end) or [#11](https://github.com/lyantovski/aks-store-demo/pull/11) (`/hugs` test, reviewed in VS Code) |
+
+### Demo videos
+
+Recorded against the live cluster. Each video opens with the component drawing and the flow diagram, then lists the Kubernetes resources involved and runs the demo in the portal. Captions explain every step, and a live `kubectl` panel shows the `SandboxWarmPool` → `SandboxClaim` → `Sandbox` → Kata pod lifecycle as it happens.
+
+| Browser / computer-use agent (3:43) | Coding agent, one sandbox per request (4:49) |
+|---|---|
+| [![Browser agent demo](docs/videos/browser-agent-demo.png)](docs/videos/browser-agent-demo.mp4) | [![Coding agent demo](docs/videos/coding-agent-demo.png)](docs/videos/coding-agent-demo.mp4) |
+| Warm-pool claim (0.6 s), gpt-4.1 driving Chromium in the micro-VM, answer, **Live VNC** and VS Code into the VM, release → VM destroyed, pool refills | Claim → clone → agent edits and runs tests in the VM → orchestrator opens [PR #14](https://github.com/lyantovski/aks-store-demo/pull/14) → review in **VS Code inside the VM** (tests 11/11, no SA token, guest kernel) → release |
+
+Click a thumbnail to open the MP4. Re-record with [`docs/videos/record_demos.py`](docs/videos/record_demos.py) (Playwright; the header lists its requirements).
 
 ### Architecture
 
