@@ -7,6 +7,9 @@
   <img src="docs/img/logos/aio-logo-sm.png" height="72" alt="AIO Sandbox">
 </p>
 
+> [!WARNING]
+> **Disclaimer: preview features, for self-learning only.** This is a personal learning repository for exploring and understanding Kata Containers on AKS. It uses **preview** features (Kata VM Isolation v2, the Agent Sandbox and Pod snapshot cluster extensions), which can change, break or be removed at any time and are not covered by SLAs. It is **not** an official Microsoft product, sample or reference architecture, it is not production-ready, and it comes with no support or warranty (see [LICENSE](LICENSE)). The demos create billable Azure resources and run AI-generated code; use a non-production subscription and run `./scripts/platform/delete.sh` when you are done.
+
 This repo runs isolated AI-agent workloads on **Azure Kubernetes Service**. Every sandbox is a **Kata VM Isolation v2** micro-VM with its own guest kernel. The **Agent Sandbox** cluster extension manages the sandboxes and their warm pools, and the **Pod snapshot** cluster extension hibernates and resumes them. Everything is created with the Azure CLI. Two independent demo solutions run on the same cluster, each with its own namespace and web portal.
 
 | | [Solution 1: Kata Sandbox Studio](#solution-1-kata-sandbox-studio) | [Solution 2: Agent Workspaces](#solution-2-agent-workspaces) |
@@ -350,3 +353,7 @@ Manifests in `k8s/` are templates rendered by the solution's `deploy.sh` (envsub
 - [kubernetes-sigs/agent-sandbox](https://github.com/kubernetes-sigs/agent-sandbox) · [kata-containers](https://github.com/kata-containers/kata-containers) · [agent-infra/sandbox (AIO Sandbox)](https://github.com/agent-infra/sandbox)
 
 The Agent Sandbox, Kata Containers, AIO Sandbox and GitHub logos belong to their projects and are used only to identify them. The Azure and Kubernetes icons come from the draw.io libraries.
+
+## License
+
+[MIT](LICENSE). Third-party components keep their own licenses: AIO Sandbox ([Apache-2.0](https://github.com/agent-infra/sandbox)), Kata Containers ([Apache-2.0](https://github.com/kata-containers/kata-containers)), Agent Sandbox ([Apache-2.0](https://github.com/kubernetes-sigs/agent-sandbox)). Logos belong to their respective projects.
