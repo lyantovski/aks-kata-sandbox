@@ -209,12 +209,12 @@ The step-by-step text and a before/after data table are in [docs/portal-walkthro
 
 ### Demo videos
 
-Recorded against the live cluster. Each video opens with the component drawing and the flow diagram, then lists the Kubernetes resources involved and runs the demo in the portal. Captions explain every step, and a live `kubectl` panel shows the `SandboxWarmPool` → `SandboxClaim` → `Sandbox` → Kata pod lifecycle as it happens.
+Recorded against the live cluster, with an English voice-over (Azure AI Speech neural voice, Entra ID auth) and on-screen captions. Each video opens with the component drawing and the flow diagram, then lists the Kubernetes resources involved and runs the demo in the portal. Captions explain every step, and a live `kubectl` panel shows the `SandboxWarmPool` → `SandboxClaim` → `Sandbox` → Kata pod lifecycle as it happens.
 
-| Browser / computer-use agent (3:43) | Coding agent, one sandbox per request (4:49) |
+| Browser / computer-use agent (5:55, narrated) | Coding agent, one sandbox per request (6:51, narrated) |
 |---|---|
 | [![Browser agent demo](docs/videos/browser-agent-demo.png)](docs/videos/browser-agent-demo.mp4) | [![Coding agent demo](docs/videos/coding-agent-demo.png)](docs/videos/coding-agent-demo.mp4) |
-| Warm-pool claim (0.6 s), gpt-4.1 driving Chromium in the micro-VM, answer, **Live VNC** and VS Code into the VM, release → VM destroyed, pool refills | Claim → clone → agent edits and runs tests in the VM → orchestrator opens [PR #14](https://github.com/lyantovski/aks-store-demo/pull/14) → review in **VS Code inside the VM** (tests 11/11, no SA token, guest kernel) → release |
+| Warm-pool claim (0.6 s), gpt-4.1 driving Chromium in the micro-VM, answer, **Live VNC** and VS Code into the VM, release → VM destroyed, pool refills | Claim → clone → agent edits and runs tests in the VM → orchestrator opens [PR #15](https://github.com/lyantovski/aks-store-demo/pull/15) → review in **VS Code inside the VM** (tests 11/11, no SA token, guest kernel) → release |
 
 Click a thumbnail to open the MP4. Re-record with [`docs/videos/record_demos.py`](docs/videos/record_demos.py) (Playwright; the header lists its requirements).
 

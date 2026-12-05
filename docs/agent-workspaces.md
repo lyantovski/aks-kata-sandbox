@@ -11,11 +11,11 @@ Example result: [lyantovski/aks-store-demo#10](https://github.com/lyantovski/aks
 
 ## Demo videos
 
-| Browser / computer-use agent (3:43) | Coding agent, one sandbox per request (4:49) |
+| Browser / computer-use agent (5:55, narrated) | Coding agent, one sandbox per request (6:51, narrated) |
 |---|---|
 | [![Browser agent demo](videos/browser-agent-demo.png)](videos/browser-agent-demo.mp4) | [![Coding agent demo](videos/coding-agent-demo.png)](videos/coding-agent-demo.mp4) |
 
-Each video walks through the architecture and the flow diagram, lists the Kubernetes resources, and then runs the task live in the portal. A live `kubectl` panel shows the warm pool, claim, sandbox and Kata pod as they change. What each container does is described in [apps/README.md](../apps/README.md). To re-record: [`videos/record_demos.py`](videos/record_demos.py).
+Each narrated video walks through the architecture and the flow diagram, lists the Kubernetes resources, and then runs the task live in the portal. A live `kubectl` panel shows the warm pool, claim, sandbox and Kata pod as they change. What each container does is described in [apps/README.md](../apps/README.md). To re-record: [`videos/record_demos.py`](videos/record_demos.py).
 
 ## Containers
 
