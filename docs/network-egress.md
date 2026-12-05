@@ -46,6 +46,18 @@ In-sandbox settings (for example AIO's `PROXY_INCLUDE` / `PROXY_EXCLUDE`, or Chr
 | **C. Azure Firewall + UDR** (`outboundType: userDefinedRouting`) | L3–L7 at the VNet edge, FQDN application rules, TLS inspection on Premium | per **source subnet/IP group**, not per pod | new outbound type, firewall in a hub VNet | Central audit and fixed egress IP. Put the Kata pool in its own subnet to give sandboxes their own rule set. Combine with A or B for intra-cluster rules |
 | **D. In-sandbox proxy settings only** (`PROXY_INCLUDE/EXCLUDE`) | none | no enforcement | none | Not a security boundary; useful only as a hint to the agent |
 
+### Which engine does L7 or FQDN policy?
+
+| Engine on AKS | L3/L4 | FQDN (hostname) egress | L7 (HTTP) | Notes |
+|---|---|---|---|---|
+| Azure NPM | ✅ | ❌ | ❌ | Legacy, being retired |
+| Calico (AKS-managed, open source) | ✅ | ❌ | ❌ | AKS enforces only Kubernetes `networking.k8s.io/NetworkPolicy`; Calico-specific policy CRDs aren't supported by AKS |
+| Calico Enterprise / Calico Cloud (Tigera, paid) | ✅ | ✅ DNS policy | ✅ Envoy-based | Self-managed product, supported by Tigera, not by AKS |
+| Calico open source + Istio | ✅ | ❌ | ✅ via the service mesh | Adds a full service mesh to the cluster |
+| Azure CNI powered by Cilium + ACNS | ✅ | ✅ `toFQDNs` | ✅ | AKS-managed. ACNS is a paid add-on |
+
+So with the AKS-managed Calico (Option A), the **egress proxy** makes the hostname/L7 decision. Calico only ensures that the proxy is the sole way out.
+
 ### A. Current CNI: NetworkPolicy + allowlist egress proxy
 
 The proxy runs as a normal (runc) pod. It allows `CONNECT host:443` only for allowlisted hostnames: Squid, Envoy, or a small stdlib proxy in the style of this repo's other apps. The NetworkPolicy makes it the only way out. Optionally, the proxy maps the client pod IP to its `SandboxClaim` and its `ws.aks.azure.com/kind` label to apply a browser- or coding-specific allowlist.
