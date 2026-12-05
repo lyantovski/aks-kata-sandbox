@@ -11,25 +11,9 @@ Example result: [lyantovski/aks-store-demo#10](https://github.com/lyantovski/aks
 
 ## Architecture
 
-```mermaid
-flowchart LR
-  user((User)) -- port-forward --> portal
-  subgraph AKS["AKS · namespace agent-workspaces"]
-    portal["workspaces-portal<br/>orchestrator (runc)<br/>Workload Identity"]
-    pool["SandboxWarmPool aio-pool<br/>(SandboxTemplate aio-workspace)"]
-    subgraph vm1["Kata v2 micro-VM"]
-      aio1["AIO Sandbox<br/>Chromium · shell · files<br/>VNC · VS Code · MCP"]
-    end
-    portal -- "SandboxClaim (per task)" --> pool
-    pool -. adopts pre-booted pod .-> vm1
-    portal -- "AIO API + X-AIO-API-Key<br/>(pod IP, in-cluster)" --> aio1
-    portal -- "/s/&lt;sandbox&gt;/vnc, /code-server<br/>reverse proxy (HTTP + WebSocket)" --> aio1
-  end
-  portal -- "Entra ID token" --> aoai["Azure OpenAI (Foundry)<br/>kata-gpt-4-1"]
-  portal -- "Entra ID token · Private Endpoint" --> kv["Key Vault<br/>github-token"]
-  portal -- "PR via REST (token never enters VM)" --> gh["GitHub<br/>lyantovski/aks-store-demo"]
-  aio1 -- "public clone / browsing" --> internet((Internet))
-```
+![Agent Workspaces architecture](img/architecture-workspaces.png)
+
+Editable source: page **4 - Agent Workspaces** in [`architecture.drawio`](architecture.drawio). Regenerate it with `python docs/gen_architecture.py docs/architecture.drawio`.
 
 ### Trust boundary
 

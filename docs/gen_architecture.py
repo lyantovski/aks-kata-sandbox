@@ -1,9 +1,10 @@
 """Generates docs/architecture.drawio - clean layered architecture with product logos and Azure icons.
 
 Usage: python docs/gen_architecture.py docs/architecture.drawio
-Pages: 1 Layers (API / control plane / data path / runtime / Azure), 2 Azure deployment, 3 Lifecycles.
+Pages: 1 Layers (API / control plane / data path / runtime / Azure), 2 Azure deployment, 3 Lifecycles,
+4 Agent Workspaces (solution 2).
 Logos (embedded as data URIs): docs/img/logos/agent-sandbox.svg (kubernetes-sigs/agent-sandbox),
-docs/img/logos/kata.svg (Kata Containers). Azure / Kubernetes icons come from the draw.io libraries.
+docs/img/logos/kata.svg (Kata Containers), docs/img/logos/github.svg (GitHub mark). Azure / Kubernetes icons come from the draw.io libraries.
 """
 import base64
 import html
@@ -278,7 +279,94 @@ def lifecycles():
     return p
 
 
-pages = [layers(), deployment(), lifecycles()]
+# ======================================================================== page 4: Agent Workspaces (solution 2)
+GH_LOGO = logo("github.svg")
+
+
+def workspaces():
+    p = Page("4 - Agent Workspaces", 1900, 1080)
+    p.text(20, 8, 1400, 40, "Solution 2 · Agent Workspaces: browser & coding agents in AIO Sandbox micro-VMs", fs=24, color="#111827", bold=True)
+    p.icon(img_style(AZ + "containers/Kubernetes_Services.svg"), 1510, 8, 44, 40)
+    p.icon(img_style(KATA_LOGO), 1570, 12, 150, 36)
+    p.icon(img_style(AS_LOGO), 1740, 2, 80, 52)
+
+    # left column
+    lap = p.card(20, 230, 230, 100, "Laptop", "browser → portal<br>port-forward :8081", img_style(AZ + "general/Dev_Console.svg"))
+    p.raw("rounded=1;arcSize=6;html=1;fillColor=#f9fafb;strokeColor=#d1d5db;", 20, 380, 230, 250)
+    p.text(30, 388, 215, 240, "<b>🔒 Trust boundary</b><br><b>Orchestrator</b> holds every credential: Entra tokens (Workload Identity) and the GitHub token (Key Vault).<br><br>"
+           "<b>Workspace VM</b> has none: no SA token, no Azure identity, no GitHub token. API, VNC, VS Code and MCP need the per-namespace API key.<br><br>"
+           "Prompt injection can only damage a disposable VM.", fs=11, color="#111827")
+    p.raw("rounded=1;arcSize=6;html=1;fillColor=#f9fafb;strokeColor=#d1d5db;", 20, 660, 230, 170)
+    p.text(30, 668, 215, 160, "<b>⏱ Measured</b><br>warm-pool claim ≈0.6 s<br>browser task 50–65 s<br>coding task + PR ≈70 s<br>50–110K prompt tokens / task<br>safety TTL 60 min per claim",
+           fs=12, color="#111827")
+
+    region = p.band(280, 60, 1290, 1000, "Azure region: West Central US", img_style(AZ + "general/Resource_Groups.svg"), "resource group rg-sandbox-kata", fill="#f0f7ff", stroke="#7aa7d9")
+    p.band(300, 140, 1000, 900, "VNet kata-vnet", img_style(AZ + "networking/Virtual_Networks.svg"), "172.16.0.0/16", fill="#f8fafc", stroke="#a5b4c8", fs=16)
+    p.band(320, 210, 960, 640, "AKS sandbox-kata-aks-v2 · namespace agent-workspaces", img_style(AZ + "containers/Kubernetes_Services.svg"),
+           "node pool katapool (KataVmIsolation)", fill="#ffffff", stroke="#a5b4c8", fs=16)
+    p.icon(img_style(KATA_LOGO), 1150, 222, 116, 28)
+
+    # col A: Agent Sandbox API objects
+    p.card(340, 290, 280, 44, "SandboxTemplate aio-workspace", "", DOC, badge=CORE, fs=12)
+    p.card(340, 342, 280, 44, "SandboxWarmPool aio-pool", "", DOC, badge=EXT, fs=12)
+    claim = p.card(340, 394, 280, 44, "SandboxClaim (one per task)", "", DOC, badge=EXT, fs=12)
+    p.card(340, 446, 280, 44, "agent-sandbox-controller", "", k8s_style("deploy"), fs=12)
+    # col B: supporting objects
+    p.card(650, 290, 280, 50, "Secret aio-api-key", "SANDBOX_API_KEY for AIO", k8s_style("secret"), fs=12)
+    p.card(650, 350, 280, 50, "DaemonSet aio-prepull", "3.4 GB image on every Kata node", k8s_style("ds"), fs=12)
+    # col C: orchestrator
+    orch = p.card(960, 290, 300, 200, "workspaces-portal (orchestrator)",
+                  "runc pod · Python stdlib<br>portal UI + agent loop<br>LLM tool calls → AIO HTTP API<br>reverse proxy for VNC / VS Code<br>Workload Identity · Recreate",
+                  k8s_style("deploy"), fs=14)
+
+    # Kata micro-VMs
+    vms = p.group(340, 510, 920, 290, "Kata v2 micro-VMs · AIO Sandbox (one per task)", GREEN, k8s_style("pod"))
+    warm = p.card(360, 555, 135, 120, "warm", "pre-booted<br>aio-pool", k8s_style("pod"), POD_FILL, POD_STROKE, fs=13, dashed=True)
+    bro = p.card(525, 555, 300, 120, "Browser workspace", "Chromium · VNC desktop<br>VS Code · MCP · :8080 API<br>kept for follow-up or released", k8s_style("pod"), POD_FILL, POD_STROKE, fs=14)
+    cod = p.card(840, 555, 300, 120, "Coding workspace", "git clone · edit · npm test<br>no credentials inside<br>deleted right after the PR", k8s_style("pod"), POD_FILL, POD_STROKE, fs=14)
+    p.text(360, 690, 600, 24, "<b>Coding task: one sandbox per request</b>", fs=13, color=GREEN)
+    steps = ["SandboxClaim ≈0.6 s", "public git clone", "LLM ⇄ AIO API: edit + run tests", "collect diff", "orchestrator opens PR", "claim deleted → VM gone"]
+    prev = None
+    for i, s in enumerate(steps):
+        b = p.card(360 + i * 147, 722, 135, 56, s, "", None, "#ffffff", GREEN, fs=11)
+        if prev:
+            p.edge(prev, b, "", GREEN, width=1)
+        prev = b
+
+    # private endpoint subnet
+    p.band(320, 880, 960, 130, "subnet kata-snet-pe", img_style(AZ + "networking/Subnet.svg"), "172.16.2.0/24", fill="#ffffff", stroke="#a5b4c8", fs=14)
+    pe = p.card(900, 925, 300, 64, "Private Endpoint (vault)", "", img_style(AZ + "networking/Private_Endpoint.svg"))
+
+    # right column inside the region
+    mi = p.card(1320, 180, 235, 90, "Managed identity", "workspaces-orchestrator-mi<br>OpenAI User · KV Secrets User", img_style(AZ + "identity/Managed_Identities.svg"), fs=13)
+    dns = p.card(1320, 760, 235, 76, "Private DNS zone", "privatelink.vaultcore.azure.net", img_style(AZ + "networking/DNS_Zones.svg"), fs=13)
+    kv = p.card(1320, 900, 235, 100, "Key Vault", "github-token<br>RBAC · public access off", img_style(AZ + "security/Key_Vaults.svg"), fs=13)
+
+    # outside the VNet
+    p.band(1595, 120, 290, 580, "Outside the VNet", None, "", fill="#fafafa", stroke="#d1d5db", fs=16)
+    entra = p.card(1610, 180, 260, 90, "Microsoft Entra ID", "federated credential<br>(AKS OIDC issuer)", img_style(AZ + "identity/Azure_Active_Directory.svg"), fs=13)
+    aoai = p.card(1610, 300, 260, 90, "Azure OpenAI in Foundry", "ly-foundry · Sweden Central<br>kata-gpt-4-1 (gpt-4.1)", img_style(AZ + "ai_machine_learning/Azure_OpenAI.svg"), fs=13)
+    gh = p.card(1610, 410, 260, 90, "GitHub", "lyantovski/aks-store-demo<br>branch agent/&lt;task&gt; + PR", img_style(GH_LOGO), fs=13)
+    web = p.card(1610, 570, 260, 90, "Internet", "web pages for the browser agent<br>public clone · npm registry", img_style(AZ + "general/Browser.svg"), fs=13)
+
+    # edges
+    p.edge(lap, orch, "port-forward :8081", ex=(1, 0.5), en=(0.5, 0), pts=[(1110, 280)])
+    p.edge(orch, claim, "create / delete SandboxClaim", AMBER, width=2, ex=(0, 0.63), en=(1, 0.5))
+    p.edge(warm, bro, "", AMBER, width=3, ex=(1, 0.5), en=(0, 0.5))
+    p.edge(orch, cod, "AIO API (pod IP) + X-AIO-API-Key", BLUE, width=3, ex=(0.2, 1), en=(0.6, 0))
+    p.edge(orch, bro, "", BLUE, width=3, ex=(0.05, 1), en=(0.78, 0), pts=[(975, 500), (759, 500)])
+    p.edge(orch, mi, "Workload Identity", PURPLE, dashed=True, ex=(1, 0.1), en=(0, 0.5), pts=[(1290, 310), (1290, 225)])
+    p.edge(mi, entra, "token exchange", PURPLE, dashed=True, ex=(1, 0.5), en=(0, 0.5))
+    p.edge(orch, aoai, "chat completions + tools", BLUE, width=3, ex=(1, 0.35), en=(0, 0.667))
+    p.edge(orch, gh, "push branch · open PR", GREEN, width=3, ex=(1, 0.75), en=(0, 0.333))
+    p.edge(vms, web, "browse · clone · npm", GREY, dashed=True, ex=(1, 0.4), en=(0, 0.75))
+    p.edge(orch, pe, "", RED, width=2, ex=(1, 0.9), en=(0.5, 0), pts=[(1290, 470), (1290, 868), (1050, 868)])
+    p.edge(pe, kv, "github-token", RED, width=2, both=True, ex=(1, 0.5), en=(0, 0.57))
+    p.edge(pe, dns, "", BLUE, dashed=True, width=1, ex=(0.95, 0), en=(0, 0.72), pts=[(1185, 815)])
+    return p
+
+
+pages = [layers(), deployment(), lifecycles(), workspaces()]
 with open(OUT, "w", encoding="utf-8", newline="\n") as f:
     f.write('<mxfile host="app.diagrams.net" type="device">' + "".join(pg.xml(f"arch{i}") for i, pg in enumerate(pages)) + "</mxfile>\n")
 print("wrote", OUT)
