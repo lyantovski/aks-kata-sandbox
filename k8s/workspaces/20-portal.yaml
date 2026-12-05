@@ -1,0 +1,145 @@
+# Workspaces orchestrator + portal (trusted control plane for the agents, runs on runc).
+# Holds the only credentials: Workload Identity -> Azure OpenAI (Foundry) + Key Vault (GitHub token).
+# Rendered with envsubst: WS_NAMESPACE WORKLOAD_IMAGE KATA_POOL_NAME WS_CLIENT_ID FOUNDRY_ENDPOINT
+#                         FOUNDRY_DEPLOYMENT KEYVAULT_URI GITHUB_REPO
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: workspaces-portal
+  namespace: ${WS_NAMESPACE}
+  annotations:
+    azure.workload.identity/client-id: ${WS_CLIENT_ID}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: workspaces-portal
+  namespace: ${WS_NAMESPACE}
+rules:
+  - apiGroups: ["agents.x-k8s.io"]
+    resources: ["sandboxes"]
+    verbs: ["get", "list", "watch", "create", "delete"]
+  - apiGroups: ["extensions.agents.x-k8s.io"]
+    resources: ["sandboxclaims"]
+    verbs: ["get", "list", "watch", "create", "delete"]
+  - apiGroups: ["extensions.agents.x-k8s.io"]
+    resources: ["sandboxtemplates"]
+    verbs: ["get", "list"]
+  - apiGroups: ["extensions.agents.x-k8s.io"]
+    resources: ["sandboxwarmpools"]
+    verbs: ["get", "list", "patch"]
+  - apiGroups: ["podsnapshot.aks.azure.com"]
+    resources: ["podsnapshotmanualtriggers"]
+    verbs: ["get", "list", "create", "delete"]
+  - apiGroups: ["podsnapshot.aks.azure.com"]
+    resources: ["podsnapshots"]
+    verbs: ["get", "list", "delete"]
+  - apiGroups: [""]
+    resources: ["pods", "events"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["delete", "deletecollection"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: workspaces-portal
+  namespace: ${WS_NAMESPACE}
+subjects:
+  - kind: ServiceAccount
+    name: workspaces-portal
+    namespace: ${WS_NAMESPACE}
+roleRef:
+  kind: Role
+  name: workspaces-portal
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: workspaces-portal
+  namespace: ${WS_NAMESPACE}
+  labels:
+    app: workspaces-portal
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate          # single in-memory orchestrator: never run two at once (orphan cleanup on start)
+  selector:
+    matchLabels:
+      app: workspaces-portal
+  template:
+    metadata:
+      labels:
+        app: workspaces-portal
+        azure.workload.identity/use: "true"
+    spec:
+      serviceAccountName: workspaces-portal
+      enableServiceLinks: false
+      nodeSelector:
+        kubernetes.azure.com/agentpool: ${KATA_POOL_NAME}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: portal
+          image: ${WORKLOAD_IMAGE}
+          command: ["python3", "-u", "/app/server.py"]
+          env:
+            - {name: WS_NAMESPACE, value: "${WS_NAMESPACE}"}
+            - {name: FOUNDRY_ENDPOINT, value: "${FOUNDRY_ENDPOINT}"}
+            - {name: FOUNDRY_DEPLOYMENT, value: "${FOUNDRY_DEPLOYMENT}"}
+            - {name: KEYVAULT_URI, value: "${KEYVAULT_URI}"}
+            - {name: GITHUB_REPO, value: "${GITHUB_REPO}"}
+            - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
+            - {name: SSL_CERT_FILE, value: /etc/ssl/custom/cacert.pem}
+            - name: AIO_API_KEY
+              valueFrom:
+                secretKeyRef: {name: aio-api-key, key: key}
+          ports:
+            - name: http
+              containerPort: 8000
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 20
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {memory: 512Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - {name: app, mountPath: /app, readOnly: true}
+            - {name: ca, mountPath: /etc/ssl/custom, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: app
+          configMap:
+            name: workspaces-portal-app
+        - name: ca
+          configMap:
+            name: ca-bundle
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: workspaces-portal
+  namespace: ${WS_NAMESPACE}
+spec:
+  type: ClusterIP
+  selector:
+    app: workspaces-portal
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

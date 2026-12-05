@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Workspaces · AKS</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { --bg:#0f1419; --panel:#161d26; --panel2:#1c2530; --line:#273342; --text:#e6edf3; --muted:#8b9bb0; --accent:#3b9eff;
+          --green:#3fb97f; --amber:#e3a33b; --red:#ef5b5b; --violet:#a78bfa; --teal:#2dd4bf; --mono: ui-monospace,"Cascadia Code",Consolas,monospace; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 "Segoe UI",system-ui,sans-serif; background:var(--bg); color:var(--text); }
+  header { display:flex; align-items:center; gap:16px; padding:14px 24px; border-bottom:1px solid var(--line); background:var(--panel); }
+  header h1 { font-size:17px; margin:0; font-weight:600; } header .sub { color:var(--muted); font-size:12.5px; }
+  header .right { margin-left:auto; color:var(--muted); font-size:12.5px; display:flex; gap:10px; align-items:center; }
+  .dot { width:8px; height:8px; border-radius:50%; background:var(--green); display:inline-block; } .dot.off { background:var(--red); }
+  nav { display:flex; gap:2px; padding:0 24px; background:var(--panel); border-bottom:1px solid var(--line); }
+  nav button { background:none; border:0; color:var(--muted); padding:11px 14px; cursor:pointer; font:inherit; border-bottom:2px solid transparent; }
+  nav button.active { color:var(--text); border-bottom-color:var(--accent); }
+  nav .count { background:var(--panel2); border-radius:9px; padding:0 7px; margin-left:6px; font-size:11.5px; }
+  main { padding:20px 24px 60px; max-width:1500px; }
+  section { display:none; } section.active { display:block; }
+  .cards { display:grid; gap:14px; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); margin-bottom:18px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:14px 16px; }
+  .card .label { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.6px; }
+  .card .value { font-size:24px; font-weight:600; margin-top:4px; word-break:break-all; } .card .hint { color:var(--muted); font-size:12px; }
+  h2 { font-size:15px; margin:20px 0 10px; } p.lead { color:var(--muted); margin:0 0 14px; max-width:1000px; }
+  table { width:100%; border-collapse:collapse; background:var(--panel); border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+  th,td { text-align:left; padding:8px 12px; border-bottom:1px solid var(--line); vertical-align:middle; }
+  th { color:var(--muted); font-weight:500; font-size:12px; background:var(--panel2); } tr:last-child td { border-bottom:0; }
+  .mono { font-family:var(--mono); font-size:12.5px; } .muted { color:var(--muted); } .empty { color:var(--muted); text-align:center; padding:20px; }
+  .badge { display:inline-block; padding:1px 8px; border-radius:10px; font-size:11.5px; font-weight:600; border:1px solid transparent; white-space:nowrap; }
+  .b-ok { color:var(--green); background:#10291d; border-color:#1d4a33; } .b-wait { color:var(--amber); background:#33270f; border-color:#5b4519; }
+  .b-err { color:var(--red); background:#3a1616; border-color:#642525; } .b-muted { color:var(--muted); background:var(--panel2); border-color:var(--line); }
+  .b-violet { color:var(--violet); background:#261d3f; border-color:#42346b; } .b-teal { color:var(--teal); background:#0f2f2b; border-color:#1c534c; }
+  button.btn, a.btn { background:var(--panel2); color:var(--text); border:1px solid var(--line); padding:6px 12px; border-radius:6px; cursor:pointer; font:inherit; font-size:13px; text-decoration:none; display:inline-block; }
+  .btn:hover { border-color:var(--accent); } .btn:disabled { opacity:.4; cursor:not-allowed; }
+  .primary { background:var(--accent) !important; border-color:var(--accent) !important; color:#fff !important; } .sm { padding:3px 9px !important; font-size:12px !important; }
+  .danger:hover { border-color:var(--red) !important; color:var(--red) !important; }
+  .toolbar { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin:8px 0; } .spacer { flex:1; }
+  .split { display:grid; grid-template-columns:420px minmax(0,1fr); gap:16px; align-items:start; }
+  @media (max-width:1100px) { .split { grid-template-columns:1fr; } }
+  textarea, input[type=number] { width:100%; background:#0b1016; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:8px; font:inherit; }
+  textarea { min-height:110px; resize:vertical; } input[type=number] { width:70px; }
+  .presets { display:flex; flex-direction:column; gap:6px; margin:8px 0; } .presets button { text-align:left; }
+  .tasks { display:flex; flex-direction:column; gap:8px; margin-top:14px; }
+  .task { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px 12px; cursor:pointer; }
+  .task.sel { border-color:var(--accent); } .task .p { color:var(--muted); font-size:12.5px; margin-top:4px; max-height:38px; overflow:hidden; }
+  .detail { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:16px; min-height:300px; }
+  .shot { width:100%; border:1px solid var(--line); border-radius:6px; background:#000; min-height:200px; }
+  .steps { font-family:var(--mono); font-size:12px; max-height:420px; overflow:auto; background:#0b1016; border:1px solid var(--line); border-radius:6px; padding:8px; }
+  .steps div { padding:3px 0; border-bottom:1px solid #18202a; white-space:pre-wrap; word-break:break-word; }
+  .k-thought { color:#c9d1d9; } .k-tool { color:var(--accent); } .k-result { color:var(--muted); } .k-platform { color:var(--teal); } .k-error { color:var(--red); }
+  .answer { background:#0b1016; border:1px solid var(--line); border-radius:6px; padding:12px; white-space:pre-wrap; word-break:break-word; }
+  .answer a, .steps a { color:var(--accent); }
+  .pipeline { display:flex; gap:6px; flex-wrap:wrap; margin:10px 0; } .pipeline span { padding:4px 10px; border-radius:14px; border:1px solid var(--line); font-size:12px; color:var(--muted); }
+  .pipeline span.done { color:var(--green); border-color:#1d4a33; background:#10291d; } .pipeline span.now { color:var(--amber); border-color:#5b4519; background:#33270f; }
+  .pr { font-size:16px; font-weight:600; margin:10px 0; } .pr a { color:var(--green); }
+  pre.diff { background:#0b1016; border:1px solid var(--line); border-radius:6px; padding:10px; font-family:var(--mono); font-size:12px; max-height:420px; overflow:auto; }
+  .add { color:#7ee2a8; } .del { color:#ff9c9c; } .hdr { color:var(--violet); }
+  .kv { display:grid; grid-template-columns:160px 1fr; gap:4px 12px; font-size:13px; margin:8px 0; } .kv div:nth-child(odd) { color:var(--muted); }
+  .toast { position:fixed; bottom:18px; right:18px; background:var(--panel2); border:1px solid var(--line); border-left:3px solid var(--accent); padding:10px 14px; border-radius:6px; max-width:460px; z-index:10; }
+  .toast.err { border-left-color:var(--red); }
+  .trust { display:grid; grid-template-columns:1fr 1fr; gap:14px; } .trust .card h3 { margin:0 0 6px; font-size:14px; }
+  .trust ul { margin:0; padding-left:18px; color:var(--muted); font-size:13px; }
+</style>
+</head>
+<body>
+<header>
+  <div><h1>Agent Workspaces</h1><div class="sub">Browser &amp; coding agents in AIO Sandbox · one Kata v2 micro-VM per task · Agent Sandbox warm pool · Azure OpenAI (Foundry)</div></div>
+  <div class="right"><span id="conn" class="dot"></span><span id="nsLabel"></span><span id="updated"></span></div>
+</header>
+<nav id="tabs">
+  <button data-tab="overview" class="active">Overview</button>
+  <button data-tab="browser">Browser agent<span class="count" id="cB">0</span></button>
+  <button data-tab="coding">Coding agent<span class="count" id="cC">0</span></button>
+  <button data-tab="workspaces">Workspaces<span class="count" id="cW">0</span></button>
+  <button data-tab="activity">Activity</button>
+</nav>
+<main>
+  <section id="overview" class="active">
+    <div class="cards" id="ovCards"></div>
+    <h2>Scenarios</h2>
+    <div class="trust">
+      <div class="card"><h3>🌐 Browser / computer-use agent</h3><ul>
+        <li>Claims an AIO workspace from the warm pool (pre-booted Kata micro-VM with Chromium).</li>
+        <li>gpt-4.1 drives the browser through the AIO API: navigate, read, elements, click, fill, keys, screenshots (vision).</li>
+        <li>Watch live through VNC or screenshots; keep the workspace for follow-ups, then release it.</li></ul></div>
+      <div class="card"><h3>🛠 Coding agent: one sandbox per request</h3><ul>
+        <li>Claims a fresh workspace, clones the repo (public clone, no credentials), and the agent edits code and runs tests.</li>
+        <li>The <b>orchestrator</b> (not the sandbox) commits the diff and opens a GitHub PR with the token from Key Vault.</li>
+        <li>The SandboxClaim is deleted right after the PR, so the micro-VM is destroyed. A safety TTL also deletes it if the task hangs.</li></ul></div>
+    </div>
+    <h2>Trust boundary</h2>
+    <div class="trust">
+      <div class="card"><h3>Orchestrator (this portal, runc)</h3><ul>
+        <li>Workload Identity → Entra ID tokens for Azure OpenAI and Key Vault (no API keys).</li>
+        <li>Reads the GitHub token from Key Vault (private endpoint) only to open PRs.</li>
+        <li>Injects the per-namespace AIO API key when proxying VNC / VS Code.</li></ul></div>
+      <div class="card"><h3>Workspace (AIO Sandbox, Kata v2 micro-VM)</h3><ul>
+        <li>Own guest kernel; seccomp unconfined only <i>inside</i> the VM (Chromium).</li>
+        <li>No ServiceAccount token, no Azure identity, no GitHub token.</li>
+        <li>API, VNC, VS Code and MCP protected by the API key; reachable only inside the cluster.</li></ul></div>
+    </div>
+  </section>
+
+  <section id="browser">
+    <div class="split">
+      <div>
+        <textarea id="bPrompt" placeholder="What should the browser agent do?"></textarea>
+        <div class="presets" id="bPresets"></div>
+        <div class="toolbar"><label class="muted"><input type="checkbox" id="bKeep" checked> keep workspace after the task (for VNC follow-up)</label>
+          <span class="spacer"></span><button class="btn primary" onclick="runTask('browser')">▶ Run browser task</button></div>
+        <div class="tasks" id="bTasks"></div>
+      </div>
+      <div class="detail" id="bDetail"><div class="muted">Run a task or select one to see the live browser, steps and answer.</div></div>
+    </div>
+  </section>
+
+  <section id="coding">
+    <div class="split">
+      <div>
+        <div class="muted" style="font-size:12.5px">Repository: <span class="mono" id="repoName"></span></div>
+        <textarea id="cPrompt" placeholder="Describe the code change"></textarea>
+        <div class="presets" id="cPresets"></div>
+        <div class="toolbar"><span class="muted">One workspace per request, deleted after the PR.</span><span class="spacer"></span>
+          <button class="btn primary" onclick="runTask('coding')">▶ Run coding task</button></div>
+        <div class="tasks" id="cTasks"></div>
+      </div>
+      <div class="detail" id="cDetail"><div class="muted">Run a task or select one to follow the claim → clone → agent → tests → PR → delete pipeline.</div></div>
+    </div>
+  </section>
+
+  <section id="workspaces">
+    <div class="toolbar"><span>Warm pool <b>aio-pool</b></span><span id="poolState" class="muted"></span>
+      <input type="number" id="poolSize" min="0" max="4"><button class="btn" onclick="scalePool()">Scale</button></div>
+    <table><thead><tr><th>Workspace (Sandbox)</th><th>State</th><th>Task</th><th>Node / IP</th><th>Safety TTL</th><th>Open</th><th></th></tr></thead><tbody id="wsRows"></tbody></table>
+  </section>
+
+  <section id="activity">
+    <div class="toolbar"><p class="lead" style="margin:0">Kubernetes events in the workspaces namespace.</p><span class="spacer"></span>
+      <button class="btn danger" onclick="clearEvents()">🗑 Clear activity</button></div>
+    <table><thead><tr><th>Time</th><th>Type</th><th>Reason</th><th>Object</th><th>Message</th></tr></thead><tbody id="evRows"></tbody></table>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const linkify = (s) => esc(s).replace(/(https?:\/\/[^\s)<>\]]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
+const ago = (t) => { if (!t) return ""; const s = Math.max(0, (Date.now() - (typeof t === "number" ? t * 1000 : new Date(t))) / 1000); return s < 60 ? `${s|0}s ago` : s < 3600 ? `${(s/60)|0}m ago` : `${(s/3600)|0}h ago`; };
+const fmtT = (t) => new Date(t * 1000).toLocaleTimeString();
+let ov = null, tasks = [], sel = { browser: null, coding: null }, detail = {};
+const BROWSER_PRESETS = [
+  "Open https://github.com/lyantovski/aks-store-demo, look at the src/ folder and list every service with its programming language.",
+  "Open https://learn.microsoft.com/azure/aks/use-pod-sandboxing?pivots=kata-vm-isolation-v2-preview and summarize the limitations of kata-vm-isolation-v2 in 5 bullets.",
+  "Search Bing for 'AKS agent sandbox cluster extension' and return the 3 most relevant links with a one-line description each.",
+];
+const CODING_PRESETS = [
+  "In src/order-service add a new GET /version endpoint that returns {\"service\":\"order-service\",\"version\":<version from package.json>} and a tap unit test for it (follow the existing test style). Run the order-service tests and make sure they pass.",
+  "In src/order-service/README.md add a short 'Running the tests' section that explains how to run the unit tests (npm ci, npm test) based on package.json. Verify the tests pass.",
+  "In src/order-service add a tap unit test for the existing GET /hugs route (follow the existing test style, do not change the route). Run the tests and make sure they pass.",
+];
+function toast(m, err) { const t = document.createElement("div"); t.className = "toast" + (err ? " err" : ""); t.textContent = m; document.body.appendChild(t); setTimeout(() => t.remove(), err ? 7000 : 3500); }
+async function api(method, url, body) {
+  const r = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || r.statusText); return j;
+}
+document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("#tabs button").forEach(x => x.classList.toggle("active", x === b));
+  document.querySelectorAll("main section").forEach(s => s.classList.toggle("active", s.id === b.dataset.tab));
+  if (b.dataset.tab === "activity") loadEvents();
+});
+$("bPresets").innerHTML = BROWSER_PRESETS.map((p, i) => `<button class="btn sm" onclick="$('bPrompt').value=BROWSER_PRESETS[${i}]">${esc(p.slice(0, 110))}…</button>`).join("");
+$("cPresets").innerHTML = CODING_PRESETS.map((p, i) => `<button class="btn sm" onclick="$('cPrompt').value=CODING_PRESETS[${i}]">${esc(p.slice(0, 110))}…</button>`).join("");
+$("bPrompt").value = BROWSER_PRESETS[0]; $("cPrompt").value = CODING_PRESETS[0];
+
+const statusBadge = (s) => ({ queued: "b-muted", claiming: "b-wait", running: "b-wait", "creating-pr": "b-violet", done: "b-ok", failed: "b-err" }[s] ? `<span class="badge ${({ queued: "b-muted", claiming: "b-wait", running: "b-wait", "creating-pr": "b-violet", done: "b-ok", failed: "b-err" })[s]}">${esc(s)}</span>` : esc(s));
+
+async function runTask(kind) {
+  const prompt = $(kind === "browser" ? "bPrompt" : "cPrompt").value.trim();
+  if (!prompt) return toast("Enter a task", true);
+  try {
+    const r = await api("POST", "/api/tasks", { kind, prompt, keep_workspace: kind === "browser" ? $("bKeep").checked : false });
+    sel[kind] = r.id; toast(`Task ${r.id} started`); refresh();
+  } catch (e) { toast(e.message, true); }
+}
+function renderTaskList(kind) {
+  const list = tasks.filter(t => t.kind === kind);
+  $(kind === "browser" ? "cB" : "cC").textContent = list.length;
+  $(kind === "browser" ? "bTasks" : "cTasks").innerHTML = list.map(t => `<div class="task ${sel[kind] === t.id ? "sel" : ""}" onclick="sel['${kind}']='${t.id}';renderAll()">
+      <div><span class="mono">${t.id}</span> ${statusBadge(t.status)} <span class="muted">${ago(t.created)} · ${t.elapsed}s</span>
+      ${t.pr_url ? `<span class="badge b-ok">PR #${t.pr_number}</span>` : ""}${t.workspace_deleted ? '<span class="badge b-muted">workspace deleted</span>' : (t.sandbox ? '<span class="badge b-teal">workspace live</span>' : "")}</div>
+      <div class="p">${esc(t.prompt)}</div></div>`).join("") || '<div class="muted">No tasks yet.</div>';
+}
+async function loadDetail(kind) {
+  const id = sel[kind]; const el = $(kind === "browser" ? "bDetail" : "cDetail");
+  if (!id) return;
+  let t; try { t = await api("GET", `/api/tasks/${id}`); } catch (e) { el.innerHTML = `<div class="muted">${esc(e.message)}</div>`; return; }
+  const live = t.sandbox && !t.workspace_deleted;
+  const vnc = live ? `/s/${t.sandbox}/vnc/index.html?autoconnect=true&resize=scale&path=s/${t.sandbox}/websockify` : null;
+  const steps = t.steps.map(s => `<div class="k-${s.kind}"><span class="muted">${fmtT(s.t)}</span> ${s.kind === "tool" ? "→ " : s.kind === "result" ? "  ← " : s.kind === "platform" ? "◆ " : ""}${linkify(s.text)}</div>`).join("");
+  const kv = `<div class="kv">
+      <div>status</div><div>${statusBadge(t.status)} ${t.error ? `<span style="color:var(--red)">${esc(t.error)}</span>` : ""}</div>
+      <div>workspace</div><div class="mono">${esc(t.sandbox || "-")} ${t.ip ? `<span class="muted">${t.ip}</span>` : ""} ${t.workspace_deleted ? '<span class="badge b-muted">deleted</span>' : (live ? '<span class="badge b-teal">live</span>' : "")}</div>
+      <div>timings</div><div>claim <b>${t.timings.claim_s ?? "-"}s</b> · AIO API ready ${t.timings.aio_api_s ?? "-"}s · agent ${t.timings.agent_s ?? "-"}s · total ${t.elapsed}s</div>
+      <div>model usage</div><div>${t.usage.calls} calls · ${t.usage.prompt} prompt + ${t.usage.completion} completion tokens</div>
+      ${t.ttl ? `<div>safety TTL</div><div class="mono">${esc(t.ttl)}</div>` : ""}</div>`;
+  if (kind === "browser") {
+    el.innerHTML = `<div class="toolbar"><b class="mono">${t.id}</b><span class="spacer"></span>
+        ${live ? `<a class="btn sm primary" target="_blank" href="${vnc}">🖥 Live VNC</a><a class="btn sm" target="_blank" href="/s/${t.sandbox}/code-server/">VS Code</a>
+        <button class="btn sm danger" onclick="releaseTask('${t.id}')">Release workspace</button>` : ""}</div>
+      <div class="muted">${esc(t.prompt)}</div>${kv}
+      ${t.shots ? `<img class="shot" src="/api/tasks/${t.id}/shot?n=${t.shots}" alt="latest screenshot">` : '<div class="muted">waiting for the first screenshot…</div>'}
+      ${t.result ? `<h2>Answer</h2><div class="answer">${linkify(t.result)}</div>` : ""}
+      <h2>Agent steps</h2><div class="steps">${steps || '<div class="muted">…</div>'}</div>`;
+  } else {
+    const stages = [["claim", !!t.sandbox], ["clone", !!t.base_sha], ["agent + tests", ["creating-pr", "done"].includes(t.status) || !!t.diff],
+                    ["PR", !!t.pr_url], ["workspace deleted", !!t.workspace_deleted]];
+    let nowSet = false;
+    const pipe = stages.map(([n, d]) => { let c = d ? "done" : ""; if (!d && !nowSet && !["done", "failed"].includes(t.status)) { c = "now"; nowSet = true; } return `<span class="${c}">${d ? "✔ " : ""}${n}</span>`; }).join("");
+    const diff = (t.diff || "").split("\n").map(l => `<span class="${l.startsWith("+") && !l.startsWith("+++") ? "add" : l.startsWith("-") && !l.startsWith("---") ? "del" : l.startsWith("diff ") || l.startsWith("@@") ? "hdr" : ""}">${esc(l)}</span>`).join("\n");
+    el.innerHTML = `<div class="toolbar"><b class="mono">${t.id}</b><span class="spacer"></span></div>
+      <div class="muted">${esc(t.prompt)}</div><div class="pipeline">${pipe}</div>
+      ${t.pr_url ? `<div class="pr">✅ Pull request <a href="${t.pr_url}" target="_blank">#${t.pr_number}</a> <span class="mono muted" style="font-size:12px">${esc(t.branch)}</span></div>` : ""}
+      ${kv}${t.base_sha ? `<div class="muted">base commit <span class="mono">${t.base_sha.slice(0, 10)}</span></div>` : ""}
+      ${t.result ? `<h2>Agent summary</h2><div class="answer">${linkify(t.result)}</div>` : ""}
+      ${t.diff ? `<h2>Diff (${(t.diffstat || []).length} files)</h2><pre class="diff">${diff}</pre>` : ""}
+      <h2>Agent steps</h2><div class="steps">${steps || '<div class="muted">…</div>'}</div>`;
+  }
+}
+async function releaseTask(id) { if (!confirm("Delete this workspace (SandboxClaim)?")) return; try { await api("POST", `/api/tasks/${id}/release`); toast("Workspace released"); refresh(); } catch (e) { toast(e.message, true); } }
+async function delSandbox(n) { if (!confirm(`Delete workspace ${n}?`)) return; try { await api("DELETE", `/api/sandboxes/${n}`); refresh(); } catch (e) { toast(e.message, true); } }
+async function scalePool() { try { const r = await api("POST", "/api/pool/scale", { replicas: +$("poolSize").value }); toast(`Warm pool scaled to ${r.replicas}`); refresh(); } catch (e) { toast(e.message, true); } }
+async function clearEvents() { if (!confirm("Delete all Kubernetes events in this namespace?")) return; try { const r = await api("DELETE", "/api/events"); toast(`Cleared ${r.deleted} events`); loadEvents(); } catch (e) { toast(e.message, true); } }
+async function loadEvents() {
+  try { const ev = await api("GET", "/api/events");
+    $("evRows").innerHTML = ev.map(e => `<tr><td>${ago(e.time)}</td><td>${e.type === "Warning" ? '<span class="badge b-err">Warning</span>' : '<span class="badge b-muted">Normal</span>'}</td>
+      <td class="mono">${esc(e.reason)}${e.count > 1 ? ` ×${e.count}` : ""}</td><td class="mono">${esc(e.object)}</td><td>${esc(e.message)}</td></tr>`).join("") || '<tr><td colspan="5" class="empty">No events</td></tr>';
+  } catch (e) {}
+}
+function renderOverview() {
+  if (!ov) return;
+  $("nsLabel").textContent = `namespace: ${ov.namespace}`; $("repoName").textContent = ov.repo;
+  const active = ov.sandboxes.filter(s => s.state === "claimed");
+  $("cW").textContent = ov.sandboxes.length;
+  $("ovCards").innerHTML = [
+    ["Warm pool", `${ov.pool.ready}/${ov.pool.replicas}`, "aio-pool · pre-booted AIO micro-VMs"],
+    ["Active workspaces", active.length, `${ov.sandboxes.length} total incl. warm`],
+    ["Model", ov.model, "Azure OpenAI in Foundry · Entra ID auth"],
+    ["GitHub", ov.github.ok ? `@${ov.github.login}` : "not configured", ov.github.ok ? `token from Key Vault · ${ov.repo}` : esc(ov.github.error || "")],
+    ["Tasks", tasks.length, `${tasks.filter(t => t.pr_url).length} PRs opened`],
+  ].map(([l, v, h]) => `<div class="card"><div class="label">${l}</div><div class="value">${esc(v)}</div><div class="hint">${h}</div></div>`).join("");
+  if (document.activeElement !== $("poolSize")) $("poolSize").value = ov.pool.replicas;
+  $("poolState").textContent = `${ov.pool.ready}/${ov.pool.replicas} ready`;
+  $("wsRows").innerHTML = ov.sandboxes.map(s => `<tr><td class="mono">${esc(s.name)}</td>
+      <td>${s.deleting ? '<span class="badge b-muted">deleting</span>' : s.state === "claimed" ? '<span class="badge b-teal">claimed</span>' : s.ready ? '<span class="badge b-ok">warm (idle)</span>' : '<span class="badge b-wait">booting</span>'}</td>
+      <td class="mono">${esc(s.task || s.claim || "-")} ${s.kind ? `<span class="muted">${s.kind}</span>` : ""}</td>
+      <td class="mono">${esc(s.node || "")}<div class="muted">${esc(s.ip || "")}</div></td><td class="mono">${esc(s.ttl || "-")}</td>
+      <td>${s.ready && !s.deleting ? `<a class="btn sm" target="_blank" href="/s/${s.name}/vnc/index.html?autoconnect=true&resize=scale&path=s/${s.name}/websockify">VNC</a> <a class="btn sm" target="_blank" href="/s/${s.name}/code-server/">VS Code</a>` : ""}</td>
+      <td><button class="btn sm danger" onclick="delSandbox('${s.name}')" ${s.deleting ? "disabled" : ""}>Delete</button></td></tr>`).join("") || '<tr><td colspan="7" class="empty">No workspaces</td></tr>';
+}
+function renderAll() { renderOverview(); renderTaskList("browser"); renderTaskList("coding"); loadDetail("browser"); loadDetail("coding"); }
+let tick = 0;
+async function refresh() {
+  try {
+    tasks = await api("GET", "/api/tasks");
+    if (tick++ % 2 === 0 || !ov) ov = await api("GET", "/api/overview");
+    renderAll(); if ($("activity").classList.contains("active")) loadEvents();
+    $("conn").className = "dot"; $("updated").textContent = "updated " + new Date().toLocaleTimeString();
+  } catch (e) { $("conn").className = "dot off"; $("updated").textContent = e.message; }
+}
+refresh(); setInterval(refresh, 2500);
+</script>
+</body>
+</html>

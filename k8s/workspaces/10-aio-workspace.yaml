@@ -1,0 +1,131 @@
+# Agent workspaces: AIO Sandbox (browser + shell + files + VS Code + MCP) per agent task, in Kata v2 micro-VMs.
+# Rendered with envsubst: WS_NAMESPACE WS_IMAGE KATA_POOL_NAME WS_WARM_POOL_REPLICAS
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ${WS_NAMESPACE}
+  labels:
+    app.kubernetes.io/part-of: aks-kata-sandbox-workspaces
+---
+# Pre-pull the ~3.4 GB image on every Kata node so new sandboxes don't wait for the registry.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: aio-prepull
+  namespace: ${WS_NAMESPACE}
+spec:
+  selector:
+    matchLabels: {app: aio-prepull}
+  template:
+    metadata:
+      labels: {app: aio-prepull}
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector:
+        kubernetes.azure.com/agentpool: ${KATA_POOL_NAME}
+      initContainers:
+        - name: pull
+          image: ${WS_IMAGE}
+          command: ["sh", "-c", "true"]
+          resources: {requests: {cpu: 10m, memory: 16Mi}, limits: {memory: 64Mi}}
+      containers:
+        - name: pause
+          image: mcr.microsoft.com/oss/kubernetes/pause:3.9
+          resources: {requests: {cpu: 1m, memory: 8Mi}, limits: {memory: 16Mi}}
+---
+apiVersion: extensions.agents.x-k8s.io/v1beta1
+kind: SandboxTemplate
+metadata:
+  name: aio-workspace
+  namespace: ${WS_NAMESPACE}
+spec:
+  podTemplate:
+    metadata:
+      labels:
+        app: aio-workspace
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false     # agents run untrusted code: no Kubernetes API token
+      runtimeClassName: kata-vm-isolation-v2   # every workspace is its own micro-VM
+      nodeSelector:
+        kubernetes.azure.com/agentpool: ${KATA_POOL_NAME}
+      securityContext:
+        # Chromium needs an unconfined seccomp profile (docker: --security-opt seccomp=unconfined).
+        # With Kata this applies inside the guest VM only; the VM boundary still isolates the host.
+        seccompProfile:
+          type: Unconfined
+      containers:
+        - name: aio
+          image: ${WS_IMAGE}
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: SANDBOX_API_KEY            # protects API, VNC, VS Code, Jupyter, MCP
+              valueFrom:
+                secretKeyRef: {name: aio-api-key, key: key}
+            - name: TZ
+              value: UTC
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            tcpSocket: {port: http}
+            initialDelaySeconds: 5
+            periodSeconds: 3
+          resources:
+            requests: {cpu: 500m, memory: 3Gi}
+            limits: {cpu: "2", memory: 4Gi}    # 4 GiB guest VM (browser + VS Code + Jupyter)
+          volumeMounts:
+            - name: dshm
+              mountPath: /dev/shm
+      volumes:
+        - name: dshm
+          emptyDir: {medium: Memory, sizeLimit: 1Gi}
+---
+apiVersion: extensions.agents.x-k8s.io/v1beta1
+kind: SandboxWarmPool
+metadata:
+  name: aio-pool
+  namespace: ${WS_NAMESPACE}
+spec:
+  replicas: ${WS_WARM_POOL_REPLICAS}
+  sandboxTemplateRef:
+    name: aio-workspace
+---
+# Optional: hibernate / resume browser workspaces with Pod snapshot (same storage as the code-interpreter demo).
+apiVersion: podsnapshot.aks.azure.com/v1alpha1
+kind: PodSnapshotPolicy
+metadata:
+  name: aio-workspace-policy
+  namespace: ${WS_NAMESPACE}
+spec:
+  storageConfigName: code-interpreter-storage
+  selector:
+    matchLabels:
+      app: aio-workspace
+  triggerConfig:
+    type: manual
+    postCheckpoint: resume
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: aio-snapshot-restorer
+  namespace: ${WS_NAMESPACE}
+rules:
+  - apiGroups: ["podsnapshot.aks.azure.com"]
+    resources: ["podsnapshots"]
+    verbs: ["restore"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent-sandbox-controller-restorer
+  namespace: ${WS_NAMESPACE}
+subjects:
+  - kind: ServiceAccount
+    name: agent-sandbox-controller
+    namespace: agent-sandbox-system
+roleRef:
+  kind: Role
+  name: aio-snapshot-restorer
+  apiGroup: rbac.authorization.k8s.io

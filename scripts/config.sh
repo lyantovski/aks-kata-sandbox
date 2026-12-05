@@ -43,6 +43,18 @@
 : "${WARM_POOL_REPLICAS:=2}"
 : "${PORTAL_LOCAL_PORT:=8080}"
 
+# Agent workspaces (second solution: AIO sandbox for browser / coding agents)
+: "${WS_NAMESPACE:=agent-workspaces}"
+: "${WS_IMAGE:=ghcr.io/agent-infra/sandbox:1.11.0@sha256:6328d7fd2f0ff0b4c147c3d05b3df1ce331f4a482eb6e550ecd64ed1fcf906e7}"
+: "${WS_IDENTITY:=workspaces-orchestrator-mi}"
+: "${WS_KEYVAULT:=}"                    # default derived from subscription id
+: "${WS_WARM_POOL_REPLICAS:=1}"
+: "${WS_PORTAL_LOCAL_PORT:=8081}"
+: "${FOUNDRY_ACCOUNT:=ly-foundry}"
+: "${FOUNDRY_RG:=ly-swedencentral-rg}"
+: "${FOUNDRY_DEPLOYMENT:=kata-gpt-4-1}"
+: "${GITHUB_REPO:=lyantovski/aks-store-demo}"
+
 : "${TAGS:=environment=dev project=aks-kata-sandbox owner=lyantovski managed-by=azcli}"
 
 # Prevent Git Bash on Windows from rewriting /subscriptions/... resource IDs
@@ -63,4 +75,16 @@ export LOCATION RG VNET SUBNET VNET_V4 SUBNET_V4 IDENTITY_NAME CLUSTER_NAME \
   POD_CIDR_V4 SVC_CIDR_V4 DNS_IP_V4 SYSTEM_POOL_NAME SYSTEM_VM_SIZE SYSTEM_NODE_COUNT \
   KATA_POOL_NAME KATA_VM_SIZE KATA_NODE_COUNT AGENT_SANDBOX_EXT_NAME TAGS \
   POD_SNAPSHOT_EXT_NAME STORAGE_ACCOUNT STORAGE_CONTAINER PE_SUBNET PE_SUBNET_V4 BROKER_IDENTITY \
-  DEMO_NAMESPACE WORKLOAD_IMAGE WARM_POOL_REPLICAS PORTAL_LOCAL_PORT
+  DEMO_NAMESPACE WORKLOAD_IMAGE WARM_POOL_REPLICAS PORTAL_LOCAL_PORT \
+  WS_NAMESPACE WS_IMAGE WS_IDENTITY WS_KEYVAULT WS_WARM_POOL_REPLICAS WS_PORTAL_LOCAL_PORT \
+  FOUNDRY_ACCOUNT FOUNDRY_RG FOUNDRY_DEPLOYMENT GITHUB_REPO
+
+resolve_keyvault() {
+  if [[ -z "$WS_KEYVAULT" ]]; then
+    local sub
+    sub=$(az account show --query id -o tsv)
+    WS_KEYVAULT="kv-ws-${sub//-/}"
+    WS_KEYVAULT="${WS_KEYVAULT:0:24}"
+  fi
+  export WS_KEYVAULT
+}

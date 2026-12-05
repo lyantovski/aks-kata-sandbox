@@ -27,6 +27,22 @@ Measured in this environment: cold start ~33 s, warm-pool claim ~0.4 s, snapshot
 
 **See [docs/portal-walkthrough.md](docs/portal-walkthrough.md)** for screenshots of the portal covering cold start, warm-pool claim, snapshot (hibernate), restore and data verification, including a restore of a restored session.
 
+## Solution 2: Agent Workspaces (browser, computer-use and coding agents)
+
+This second, independent demo runs in namespace `agent-workspaces` with its own portal at http://localhost:8081. Every agent task gets an **[AIO Sandbox](https://github.com/agent-infra/sandbox)** workspace (Chromium, shell, files, VS Code, VNC, MCP) in its own Kata v2 micro-VM, claimed from a warm pool in about 0.6 s. Azure OpenAI `gpt-4.1` in Foundry drives it, authenticated with Workload Identity.
+
+- **Browser / computer-use agent**: browses, reads and clicks, with a live screenshot and **live VNC** into the VM. You can keep the workspace for a human follow-up.
+- **Coding agent, one sandbox per request**: clones the repo, edits the code and runs the tests in the VM. The orchestrator then opens a real PR, using a GitHub token from Key Vault that never enters the VM, and **deletes the workspace**. Example: [lyantovski/aks-store-demo#10](https://github.com/lyantovski/aks-store-demo/pull/10).
+
+```bash
+./scripts/install-agent-workspaces.sh && ./scripts/deploy-agent-workspaces.sh && ./scripts/set-github-token.sh
+./scripts/workspaces-portal.sh     # http://localhost:8081
+```
+
+**See [docs/agent-workspaces.md](docs/agent-workspaces.md)** for the architecture, trust boundary, resources, agent loop and screenshots.
+
+![Agent Workspaces coding task](docs/img/workspaces/03-coding-task.png)
+
 ```
 ┌──────────── AKS (westcentralus) ─────────────────────────────────────────────────────────┐
 │ system pool (CriticalAddonsOnly)        katapool (KataVmIsolation, Standard_D4as_v6)     │
@@ -53,6 +69,10 @@ Measured in this environment: cold start ~33 s, warm-pool claim ~0.4 s, snapshot
 | `scripts/destroy-env.sh` | Deletes the whole resource group |
 | `k8s/demo/*.yaml` | Demo manifests (rendered with `envsubst`) |
 | `portal/` | Portal: `server.py` (Python stdlib, Kubernetes API via ServiceAccount) and `index.html` |
+| `scripts/install-agent-workspaces.sh` | Solution 2, Azure side: Key Vault with Private Endpoint, orchestrator managed identity, roles, federated credential |
+| `scripts/deploy-agent-workspaces.sh` | Solution 2, cluster side: AIO template, warm pool, pre-pull, orchestrator portal |
+| `scripts/set-github-token.sh`, `scripts/workspaces-portal.sh` | Store `gh auth token` in Key Vault; open the portal on http://localhost:8081 |
+| `k8s/workspaces/*.yaml`, `workspaces/` | Solution 2 manifests and orchestrator (`server.py`, `index.html`) |
 
 ## Prerequisites
 
