@@ -1,7 +1,7 @@
 # AKS Kata Sandbox
 
 <p align="center">
-  <img src="https://app.diagrams.net/img/lib/azure2/containers/Kubernetes_Services.svg" height="64" alt="Azure Kubernetes Service">&nbsp;&nbsp;&nbsp;
+  <img src="docs/img/logos/aks.svg" width="64" height="64" alt="Azure Kubernetes Service">&nbsp;&nbsp;&nbsp;
   <img src="docs/img/logos/kata.svg" height="56" alt="Kata Containers">&nbsp;&nbsp;&nbsp;
   <img src="docs/img/logos/agent-sandbox.svg" height="64" alt="Agent Sandbox">&nbsp;&nbsp;&nbsp;
   <img src="docs/img/logos/aio-logo-sm.png" height="72" alt="AIO Sandbox">
@@ -35,13 +35,13 @@ This repo runs isolated AI-agent workloads on **Azure Kubernetes Service**. Ever
 
 | | Component | What it does here |
 |---|---|---|
-| <img src="https://app.diagrams.net/img/lib/azure2/containers/Kubernetes_Services.svg" width="32"> | **AKS** `sandbox-kata-aks-v2` | Kubernetes 1.36, CNI Overlay, OIDC issuer and Workload Identity. A `system` pool (tainted `CriticalAddonsOnly`) and a `katapool` (`--workload-runtime KataVmIsolation`) |
+| <img src="docs/img/logos/aks.svg" width="32" height="32"> | **AKS** `sandbox-kata-aks-v2` | Kubernetes 1.36, CNI Overlay, OIDC issuer and Workload Identity. A `system` pool (tainted `CriticalAddonsOnly`) and a `katapool` (`--workload-runtime KataVmIsolation`) |
 | <img src="docs/img/logos/kata.svg" width="64"> | **Kata VM Isolation v2** (preview) | `runtimeClassName: kata-vm-isolation-v2` runs each pod in its own lightweight VM with a separate guest kernel, so untrusted code never shares the host kernel |
 | <img src="docs/img/logos/agent-sandbox.svg" width="40"> | **Agent Sandbox** extension (`Microsoft.AgentSandbox`) | Open-source [kubernetes-sigs/agent-sandbox](https://github.com/kubernetes-sigs/agent-sandbox) APIs: `Sandbox`, `SandboxTemplate`, `SandboxWarmPool` (N pre-booted sandboxes) and `SandboxClaim` (hand one over in under 1 s) |
-| <img src="https://app.diagrams.net/img/lib/azure2/storage/Storage_Accounts.svg" width="32"> | **Pod snapshot** extension (`Microsoft.PodSnapshot`) | Checkpoints a whole Kata VM (RAM, vCPU and device state) to Azure Blob and restores it into a new pod. The process continues where it stopped |
+| <img src="docs/img/logos/azure-storage.svg" width="32" height="32"> | **Pod snapshot** extension (`Microsoft.PodSnapshot`) | Checkpoints a whole Kata VM (RAM, vCPU and device state) to Azure Blob and restores it into a new pod. The process continues where it stopped |
 | <img src="docs/img/logos/aio-icon-sm.png" width="40"> | **AIO Sandbox** (`ghcr.io/agent-infra/sandbox`) | All-in-one agent workspace: Chromium with a CDP/HTTP API, shell, file API, VS Code Server, VNC desktop and MCP, all on port 8080 behind an API key |
-| <img src="https://app.diagrams.net/img/lib/azure2/ai_machine_learning/Azure_OpenAI.svg" width="32"> | **Azure OpenAI in Foundry** | `gpt-4.1` (`kata-gpt-4-1`) decides every browser or coding action through tool calls |
-| <img src="https://app.diagrams.net/img/lib/azure2/identity/Managed_Identities.svg" width="32"> | **Workload Identity**, **Key Vault**, **Private Endpoints** | Credentials live only in trusted pods. Storage and Key Vault are reachable only privately, because Azure Policy forces `publicNetworkAccess=Disabled` |
+| <img src="docs/img/logos/azure-openai.svg" width="32" height="32"> | **Azure OpenAI in Foundry** | `gpt-4.1` (`kata-gpt-4-1`) decides every browser or coding action through tool calls |
+| <img src="docs/img/logos/azure-managed-identity.svg" width="32" height="32"> | **Workload Identity**, **Key Vault**, **Private Endpoints** | Credentials live only in trusted pods. Storage and Key Vault are reachable only privately, because Azure Policy forces `publicNetworkAccess=Disabled` |
 
 ## 2. Platform architecture
 
