@@ -167,7 +167,19 @@ def create_pull_request(task_id, base_sha, changes, title, body):
     commit = gh("POST", f"/repos/{REPO}/git/commits", {"message": title, "tree": tree["sha"], "parents": [base_sha]})
     branch = f"agent/{task_id}"
     gh("POST", f"/repos/{REPO}/git/refs", {"ref": f"refs/heads/{branch}", "sha": commit["sha"]})
-    pr = gh("POST", f"/repos/{REPO}/pulls", {"title": title, "head": branch, "base": repo["default_branch"], "body": body})
+    owner = REPO.split("/")[0]
+    for attempt in range(5):  # GitHub sometimes returns 5xx right after a new ref is created
+        try:
+            pr = gh("POST", f"/repos/{REPO}/pulls", {"title": title, "head": branch, "base": repo["default_branch"], "body": body})
+            break
+        except ApiError as e:
+            existing = gh("GET", f"/repos/{REPO}/pulls?head={owner}:{branch}&state=open") if e.code >= 500 or e.code == 422 else []
+            if existing:
+                pr = existing[0]
+                break
+            if e.code < 500 or attempt == 4:
+                raise
+            time.sleep(3 * (attempt + 1))
     return pr["html_url"], pr["number"], branch
 
 
@@ -582,10 +594,13 @@ def run_task(t):
         step(t, "error", t["error"])
     finally:
         t["finished"] = time.time()
-        if t["claim"] and (t["kind"] == "coding" or not t["keep_workspace"] or t["status"] == "failed"):
+        if t["claim"] and (not t["keep_workspace"] or t["status"] == "failed"):
             release_claim(t["claim"])
             t["workspace_deleted"] = time.time()
             step(t, "platform", f"SandboxClaim {t['claim']} deleted -> workspace {t['sandbox']} destroyed")
+        elif t["claim"]:
+            where = f"VS Code /s/{t['sandbox']}/code-server/?folder={WORKDIR}" if t["kind"] == "coding" else f"VNC /s/{t['sandbox']}/vnc/"
+            step(t, "platform", f"workspace {t['sandbox']} kept for human review ({where}); Release deletes it, safety TTL {t.get('ttl')}")
 
 
 def start_task(body):

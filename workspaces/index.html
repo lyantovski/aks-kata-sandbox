@@ -123,8 +123,9 @@
         <div class="muted" style="font-size:12.5px">Repository: <span class="mono" id="repoName"></span></div>
         <textarea id="cPrompt" placeholder="Describe the code change"></textarea>
         <div class="presets" id="cPresets"></div>
-        <div class="toolbar"><span class="muted">One workspace per request, deleted after the PR.</span><span class="spacer"></span>
+        <div class="toolbar"><label class="muted"><input type="checkbox" id="cKeep"> keep workspace after the PR (review in VS Code)</label><span class="spacer"></span>
           <button class="btn primary" onclick="runTask('coding')">▶ Run coding task</button></div>
+        <div class="muted" style="font-size:12px">Default: one workspace per request, deleted right after the PR.</div>
         <div class="tasks" id="cTasks"></div>
       </div>
       <div class="detail" id="cDetail"><div class="muted">Run a task or select one to follow the claim → clone → agent → tests → PR → delete pipeline.</div></div>
@@ -180,7 +181,7 @@ async function runTask(kind) {
   const prompt = $(kind === "browser" ? "bPrompt" : "cPrompt").value.trim();
   if (!prompt) return toast("Enter a task", true);
   try {
-    const r = await api("POST", "/api/tasks", { kind, prompt, keep_workspace: kind === "browser" ? $("bKeep").checked : false });
+    const r = await api("POST", "/api/tasks", { kind, prompt, keep_workspace: $(kind === "browser" ? "bKeep" : "cKeep").checked });
     sel[kind] = r.id; toast(`Task ${r.id} started`); refresh();
   } catch (e) { toast(e.message, true); }
 }
@@ -214,12 +215,16 @@ async function loadDetail(kind) {
       ${t.result ? `<h2>Answer</h2><div class="answer">${linkify(t.result)}</div>` : ""}
       <h2>Agent steps</h2><div class="steps">${steps || '<div class="muted">…</div>'}</div>`;
   } else {
+    const kept = t.keep_workspace && !t.workspace_deleted;
     const stages = [["claim", !!t.sandbox], ["clone", !!t.base_sha], ["agent + tests", ["creating-pr", "done"].includes(t.status) || !!t.diff],
-                    ["PR", !!t.pr_url], ["workspace deleted", !!t.workspace_deleted]];
+                    ["PR", !!t.pr_url], kept ? ["workspace kept for review", t.status === "done"] : ["workspace deleted", !!t.workspace_deleted]];
     let nowSet = false;
     const pipe = stages.map(([n, d]) => { let c = d ? "done" : ""; if (!d && !nowSet && !["done", "failed"].includes(t.status)) { c = "now"; nowSet = true; } return `<span class="${c}">${d ? "✔ " : ""}${n}</span>`; }).join("");
     const diff = (t.diff || "").split("\n").map(l => `<span class="${l.startsWith("+") && !l.startsWith("+++") ? "add" : l.startsWith("-") && !l.startsWith("---") ? "del" : l.startsWith("diff ") || l.startsWith("@@") ? "hdr" : ""}">${esc(l)}</span>`).join("\n");
-    el.innerHTML = `<div class="toolbar"><b class="mono">${t.id}</b><span class="spacer"></span></div>
+    el.innerHTML = `<div class="toolbar"><b class="mono">${t.id}</b><span class="spacer"></span>
+        ${live ? `<a class="btn sm primary" target="_blank" href="/s/${t.sandbox}/code-server/?folder=/home/gem/repo">⌨ Review in VS Code</a>
+        <a class="btn sm" target="_blank" href="${vnc}">🖥 VNC</a>
+        <button class="btn sm danger" onclick="releaseTask('${t.id}')">Release workspace</button>` : ""}</div>
       <div class="muted">${esc(t.prompt)}</div><div class="pipeline">${pipe}</div>
       ${t.pr_url ? `<div class="pr">✅ Pull request <a href="${t.pr_url}" target="_blank">#${t.pr_number}</a> <span class="mono muted" style="font-size:12px">${esc(t.branch)}</span></div>` : ""}
       ${kv}${t.base_sha ? `<div class="muted">base commit <span class="mono">${t.base_sha.slice(0, 10)}</span></div>` : ""}
@@ -256,7 +261,7 @@ function renderOverview() {
       <td>${s.deleting ? '<span class="badge b-muted">deleting</span>' : s.state === "claimed" ? '<span class="badge b-teal">claimed</span>' : s.ready ? '<span class="badge b-ok">warm (idle)</span>' : '<span class="badge b-wait">booting</span>'}</td>
       <td class="mono">${esc(s.task || s.claim || "-")} ${s.kind ? `<span class="muted">${s.kind}</span>` : ""}</td>
       <td class="mono">${esc(s.node || "")}<div class="muted">${esc(s.ip || "")}</div></td><td class="mono">${esc(s.ttl || "-")}</td>
-      <td>${s.ready && !s.deleting ? `<a class="btn sm" target="_blank" href="/s/${s.name}/vnc/index.html?autoconnect=true&resize=scale&path=s/${s.name}/websockify">VNC</a> <a class="btn sm" target="_blank" href="/s/${s.name}/code-server/">VS Code</a>` : ""}</td>
+      <td>${s.ready && !s.deleting ? `<a class="btn sm" target="_blank" href="/s/${s.name}/vnc/index.html?autoconnect=true&resize=scale&path=s/${s.name}/websockify">VNC</a> <a class="btn sm" target="_blank" href="/s/${s.name}/code-server/${s.kind === "coding" ? "?folder=/home/gem/repo" : ""}">VS Code</a>` : ""}</td>
       <td><button class="btn sm danger" onclick="delSandbox('${s.name}')" ${s.deleting ? "disabled" : ""}>Delete</button></td></tr>`).join("") || '<tr><td colspan="7" class="empty">No workspaces</td></tr>';
 }
 function renderAll() { renderOverview(); renderTaskList("browser"); renderTaskList("coding"); loadDetail("browser"); loadDetail("coding"); }

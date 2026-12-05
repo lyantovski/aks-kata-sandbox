@@ -159,7 +159,7 @@ The step-by-step text and a before/after data table are in [docs/portal-walkthro
 | Scenario | Lifecycle | Result |
 |---|---|---|
 | **Browser / computer-use agent** | claim → navigate, read, click, fill, screenshots (vision) → answer → keep for a human follow-up (Live VNC, VS Code) or release | Answer with cited URLs, step log, live screenshots |
-| **Coding agent: one sandbox per request** | claim → public `git clone` → the agent edits code and runs the tests in the VM → the orchestrator opens a PR → **SandboxClaim deleted** | A real PR, for example [lyantovski/aks-store-demo#10](https://github.com/lyantovski/aks-store-demo/pull/10) (`GET /version` and a tap test, 70 s end to end) |
+| **Coding agent: one sandbox per request** | claim → public `git clone` → the agent edits code and runs the tests in the VM → the orchestrator opens a PR → **SandboxClaim deleted**. Optionally the workspace is **kept for review in VS Code** and deleted on *Release* | A real PR, for example [lyantovski/aks-store-demo#10](https://github.com/lyantovski/aks-store-demo/pull/10) (`GET /version` and a tap test, 70 s end to end) or [#11](https://github.com/lyantovski/aks-store-demo/pull/11) (`/hugs` test, reviewed in VS Code) |
 
 ### Architecture
 
@@ -192,15 +192,25 @@ The step-by-step text and a before/after data table are in [docs/portal-walkthro
 | **B · Prepare repo** (≈3 s) | `git clone --depth 1` of the public repo inside the VM, with no credentials. Test artifacts (`.tap/`, `coverage/`, `node_modules/` …) are added to `.git/info/exclude`, and the base commit SHA is recorded |
 | **C · Agent loop** (≤30 calls, 900 s) | The model uses `run_shell`, `read_file` (1-based numbered lines), `write_file` and `str_replace`. It explores, edits, and runs `npm ci && npm test` inside the VM until the tests pass, then calls `finish(pr_title, pr_body)` |
 | **D · Publish PR** | The orchestrator collects `git add -A` / status / changed files / diff from the VM and reads `github-token` from Key Vault. It then uses the GitHub Git Data API: blobs → tree → commit on the base SHA → branch `agent/<task>` → pull request. **The token never enters the VM** |
-| **E · Tear down** | The `SandboxClaim` is deleted, so the Kata VM and its in-RAM clone are destroyed and the warm pool refills. The UI shows the PR link, the diff and the pipeline badges |
+| **E · Tear down** | By default the `SandboxClaim` is deleted right after the PR, so the Kata VM and its in-RAM clone are destroyed and the warm pool refills. With **keep workspace after the PR (review in VS Code)** on, the VM stays up and **⌨ Review in VS Code** opens code-server on `/home/gem/repo` in that same VM. There a reviewer sees the agent's change in Source Control and re-runs the tests; **Release** then deletes the claim. The 60 min safety TTL still applies |
 
 ### Portal screenshots (live cluster)
+
+**Overview and browser agent**
 
 | | |
 |---|---|
 | **Overview**: warm pool, active workspaces, model, GitHub identity, scenarios, trust boundary<br>![](docs/img/workspaces/01-overview.png) | **Browser task**: live screenshot from the VM, Live VNC / VS Code / Release buttons, answer, timings, tokens, steps<br>![](docs/img/workspaces/02-browser-task.png) |
-| **Live VNC**: Chromium desktop inside the Kata micro-VM, proxied with the WebSocket<br>![](docs/img/workspaces/04-live-vnc.png) | **VS Code** (code-server) in the same workspace<br>![](docs/img/workspaces/05-vscode.png) |
-| **Coding task**: pipeline claim → clone → agent + tests → PR → workspace deleted, PR link, diff, steps<br>![](docs/img/workspaces/03-coding-task.png) | The **Workspaces** tab lists every AIO sandbox (warm, claimed, task) and lets you scale the pool or delete a workspace. The **Activity** tab shows namespace events and has a **Clear activity** button |
+| **Live VNC**: Chromium desktop inside the Kata micro-VM, proxied with the WebSocket<br>![](docs/img/workspaces/04-live-vnc.png) | **VS Code** (code-server) in the browser workspace<br>![](docs/img/workspaces/05-vscode.png) |
+
+**Coding agent, step by step: PR, review in VS Code, release**
+
+| | |
+|---|---|
+| **1 · Default run**: claim → clone → agent + tests → PR → workspace deleted, PR link, diff, steps<br>![](docs/img/workspaces/03-coding-task.png) | **2 · Keep for review**: same pipeline, last stage *workspace kept for review*; **⌨ Review in VS Code**, VNC and Release buttons<br>![](docs/img/workspaces/06-coding-keep-for-review.png) |
+| **3 · Review in VS Code**: the agent's new `hugs.test.js` (marked **A**) opened in code-server inside the micro-VM; the integrated terminal re-runs `npm test`, **13/13 pass**<br>![](docs/img/workspaces/07-vscode-review-agent-change.png) | **4 · Trust boundary from inside the VM**: Source Control shows the staged change. The terminal shows the guest kernel `6.18.58.mshv1`, 2 vCPU / 3.9 GB, **no ServiceAccount token**, **no GitHub/Azure credentials**, and `git push` **fails**: only the orchestrator can publish<br>![](docs/img/workspaces/08-vscode-trust-boundary.png) |
+| **5 · The PR on GitHub**: branch `agent/cod-327f9e`, test output in the body, footer with task and sandbox ids<br>![](docs/img/workspaces/09-github-pr.png) | **6 · Workspaces tab**: one warm VM (`aio-pool-v8hgh`) and the claimed review VM (`cod-327f9e`) with node, IP, safety TTL and VNC / VS Code links<br>![](docs/img/workspaces/10-workspaces-tab.png) |
+| **7 · Activity**: `SandboxAdopted` (the claim took the warm VM), then the pool immediately creates and readies a replacement<br>![](docs/img/workspaces/11-activity-tab.png) | **8 · Released**: after review, **Release** deletes the claim. The pipeline ends with *workspace deleted* and the workspace shows `deleted`<br>![](docs/img/workspaces/12-coding-released.png) |
 
 Details, including Kubernetes resources, configuration and token budgets, are in [docs/agent-workspaces.md](docs/agent-workspaces.md).
 

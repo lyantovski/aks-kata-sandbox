@@ -5,7 +5,7 @@ Agent Workspaces is a second, independent demo that runs next to Kata Sandbox St
 | Scenario | Lifecycle | What you see |
 |---|---|---|
 | **Browser / computer-use agent** | Claim from the warm pool (~0.6 s) → the agent browses (navigate, read, elements, click, fill, keys, screenshots/vision) → answer → release. *Keep workspace* leaves it running for a human follow-up | Live screenshot, **live VNC** of the VM desktop, VS Code, agent steps, token usage |
-| **Coding agent: one sandbox per request** | Claim → `git clone` → the agent edits code and runs tests → the **orchestrator** opens a GitHub PR → **SandboxClaim deleted**, which destroys the micro-VM | Pipeline `claim → clone → agent + tests → PR → workspace deleted`, PR link, diff, steps |
+| **Coding agent: one sandbox per request** | Claim → `git clone` → the agent edits code and runs tests → the **orchestrator** opens a GitHub PR → **SandboxClaim deleted**, which destroys the micro-VM. Optional *keep workspace after the PR* leaves it running for review in VS Code until **Release** | Pipeline `claim → clone → agent + tests → PR → workspace deleted` (or *kept for review*), PR link, diff, steps, **⌨ Review in VS Code** |
 
 Example result: [lyantovski/aks-store-demo#10](https://github.com/lyantovski/aks-store-demo/pull/10). The agent added `GET /version` and a tap test to `order-service`, and the tests passed inside the sandbox. The whole task took 70 s, including the PR.
 
@@ -81,7 +81,40 @@ Configuration lives in `scripts/config.sh`: `FOUNDRY_*` (account, resource group
 
 ![Coding task](img/workspaces/03-coding-task.png)
 
-The **Workspaces** tab lists every AIO sandbox (warm, claimed, task), lets you scale the pool and delete workspaces. **Activity** shows Kubernetes events for the namespace and has a **Clear activity** button.
+### Reviewing a coding task in VS Code
+
+Tick **keep workspace after the PR (review in VS Code)** before **Run coding task**. The PR is still opened by the orchestrator, but the micro-VM stays up. The last pipeline stage becomes *workspace kept for review*, and **⌨ Review in VS Code** opens code-server on `/home/gem/repo` in the same VM.
+
+![Coding task kept for review](img/workspaces/06-coding-keep-for-review.png)
+
+The reviewer sees the agent's change (here a new `hugs.test.js`, marked **A**) and can re-run the tests in the integrated terminal. The result is 13/13 passing, inside the Kata VM:
+
+![VS Code review of the agent change](img/workspaces/07-vscode-review-agent-change.png)
+
+The same terminal shows the trust boundary from inside the sandbox:
+- the guest kernel (`6.18.58.mshv1…`), with 2 vCPU and 3.9 GB of RAM;
+- no ServiceAccount token, and no GitHub or Azure credentials;
+- `git push` fails.
+
+Only the orchestrator can publish, and it already did:
+
+![Trust boundary from inside the VM](img/workspaces/08-vscode-trust-boundary.png)
+
+The PR the orchestrator opened ([lyantovski/aks-store-demo#11](https://github.com/lyantovski/aks-store-demo/pull/11)):
+
+![GitHub PR](img/workspaces/09-github-pr.png)
+
+The **Workspaces** tab lists every AIO sandbox (warm, claimed with its task, node, IP and safety TTL), lets you scale the pool, and opens VNC or VS Code. For coding workspaces, VS Code opens the repo folder.
+
+![Workspaces tab](img/workspaces/10-workspaces-tab.png)
+
+**Activity** shows the Kubernetes events: `SandboxAdopted` when a claim takes a warm VM, then the pool creating its replacement. It also has a **Clear activity** button.
+
+![Activity tab](img/workspaces/11-activity-tab.png)
+
+After review, **Release** deletes the claim and the pipeline ends with *workspace deleted*:
+
+![Released](img/workspaces/12-coding-released.png)
 
 ## How the agent loop works (`workspaces/server.py`)
 

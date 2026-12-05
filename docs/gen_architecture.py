@@ -558,8 +558,10 @@ def coding_flow():
         ("msg", V, O, "token: stays in the orchestrator, never sent to the VM", RED, "reply"),
         ("msg", O, G, "15  Git Data API: blobs → tree → commit (parent = base SHA) → ref agent/<task> → POST /pulls", GREEN),
         ("msg", G, O, "16  PR #N URL", GREEN, "reply"),
-        ("phase", "E · Tear down", "one sandbox per request", PH_END),
-        ("msg", O, K, "17  delete SandboxClaim", AMBER),
+        ("phase", "E · Tear down", "one sandbox per request<br>(optional human review)", PH_END),
+        ("note", A, "optional keep_workspace: reviewer opens VS Code in the same VM (/s/<sandbox>/code-server/?folder=/home/gem/repo), "
+                    "inspects the change and re-runs the tests, then clicks Release", BLUE, 520),
+        ("msg", O, K, "17  delete SandboxClaim (right after the PR, or on Release)", AMBER),
         ("note", K, "Sandbox + pod deleted → Kata VM and its in-RAM repo copy destroyed · warm pool refills", AMBER, 380),
         ("msg", O, U, "18  PR link · diff · pipeline claim → clone → agent + tests → PR → deleted", "#111827", "reply"),
     ]
