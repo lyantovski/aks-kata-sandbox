@@ -436,6 +436,13 @@ def _rs(h, rest, body): return restore_session(body)
 def _ev(h, rest, body): return view_events()
 
 
+@route("DELETE", "/api/events")
+def _clear_events(h, rest, body):
+    before = len(items(f"/api/v1/namespaces/{NS}/events"))
+    k8s("DELETE", f"/api/v1/namespaces/{NS}/events")
+    return {"deleted": before}
+
+
 @route("DELETE", "/api/claims/")
 def _dc(h, rest, body):
     k8s("DELETE", f"{EXT}/sandboxclaims/{rest}", {"propagationPolicy": "Foreground"})

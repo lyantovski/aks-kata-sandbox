@@ -171,7 +171,11 @@
 
   <!-- ACTIVITY -->
   <section id="activity">
-    <p class="lead">Kubernetes events in the demo namespace (look for <code>AKSPodRestored</code> on restored pods).</p>
+    <div class="toolbar">
+      <p class="lead" style="margin:0">Kubernetes events in the demo namespace (look for <code>AKSPodRestored</code> on restored pods).</p>
+      <span class="spacer"></span>
+      <button class="btn danger" onclick="clearEvents()" title="Delete all Kubernetes events in this namespace">🗑 Clear activity</button>
+    </div>
     <table><thead><tr><th>Time</th><th>Type</th><th>Reason</th><th>Object</th><th>Message</th></tr></thead><tbody id="evRows"></tbody></table>
   </section>
 </main>
@@ -409,6 +413,11 @@ async function runCode() {
 }
 
 // ---------- polling ----------
+async function clearEvents() {
+  if (!confirm("Delete all Kubernetes events in this namespace? New events will keep appearing as sessions change.")) return;
+  try { const r = await api("DELETE", "/api/events"); toast(`Cleared ${r.deleted} events`); loadEvents(); }
+  catch (e) { toast(e.message, true); }
+}
 async function loadEvents() {
   try {
     const ev = await api("GET", "/api/events");
