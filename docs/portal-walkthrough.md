@@ -1,6 +1,6 @@
 # Portal walkthrough: cold start, warm pool, snapshot, restore
 
-Screenshots of **Kata Sandbox Studio** (`./scripts/portal.sh`) on the live `sandbox-kata-aks-v2` cluster. The scenario is an AI agent working on a CI failure in a code-interpreter session.
+Screenshots of **Kata Sandbox Studio** (`./scripts/sandbox-studio/run.sh`) on the live `sandbox-kata-aks-v2` cluster. The scenario is an AI agent working on a CI failure in a code-interpreter session.
 
 The agent's memory (notes, Python variables, background task progress, journal) is hibernated to Azure Blob and resumed twice. Each resume continues the **same process**.
 

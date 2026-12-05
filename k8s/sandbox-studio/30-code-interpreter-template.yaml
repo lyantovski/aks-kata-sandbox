@@ -1,0 +1,74 @@
+# "Code interpreter" session: an AI-agent style sandbox with state you can see.
+#   * bootstrap (INIT_SECONDS) simulates expensive agent start-up (loading a knowledge base)
+#   * a background "agent task" (prime scan) counts alive_seconds - it only advances while the process runs
+#   * memory: NOTES (remember()), Python variables from /exec
+#   * journal: every event is kept in RAM AND appended to the container filesystem and to an
+#     emptyDir(medium: Memory) so you can see which storage a snapshot/restore preserves
+#   * freeze detection: a wall-clock jump means the VM was paused (snapshot) or restored
+#
+# The SandboxTemplate is the single source of truth: the portal copies its podTemplate for
+# cold-start and restored Sandboxes, so container identity (image/command/args) always matches.
+# No memory/CPU limits: the preview can't snapshot an already-restored pod that sets limits.
+# Without a memory limit each Kata v2 pod VM gets the default 2 GiB guest.
+# Session code: apps/sandbox-studio/session/session_agent.py (inlined, or baked into STUDIO_SESSION_IMAGE).
+# Rendered by scripts/sandbox-studio/deploy.sh: DEMO_NAMESPACE SESSION_IMAGE KATA_POOL_NAME WARM_POOL_REPLICAS
+apiVersion: extensions.agents.x-k8s.io/v1beta1
+kind: SandboxTemplate
+metadata:
+  name: code-interpreter
+  namespace: ${DEMO_NAMESPACE}
+spec:
+  podTemplate:
+    metadata:
+      labels:
+        app: code-interpreter
+    spec:
+      enableServiceLinks: false
+      # Untrusted code runs here: no Kubernetes API token. Also keeps warm-pool, cold-start and
+      # restored pods identical (container identity must match for snapshot restore).
+      automountServiceAccountToken: false
+      runtimeClassName: kata-vm-isolation-v2
+      nodeSelector:
+        kubernetes.azure.com/agentpool: ${KATA_POOL_NAME}
+      containers:
+        - name: interpreter
+          image: ${SESSION_IMAGE}
+          imagePullPolicy: IfNotPresent
+          # SESSION_COMMAND - replaced by scripts/sandbox-studio/deploy.sh (inline python or built image)
+          env:
+            - name: INIT_SECONDS
+              value: "30"
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 2
+            failureThreshold: 1
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+          volumeMounts:
+            - name: scratch
+              mountPath: /scratch
+      volumes:
+        # Kata v2: use medium Memory (lives in guest RAM, so it is captured by snapshots).
+        - name: scratch
+          emptyDir:
+            medium: Memory
+            sizeLimit: 64Mi
+---
+apiVersion: extensions.agents.x-k8s.io/v1beta1
+kind: SandboxWarmPool
+metadata:
+  name: code-interpreter-pool
+  namespace: ${DEMO_NAMESPACE}
+spec:
+  replicas: ${WARM_POOL_REPLICAS}
+  sandboxTemplateRef:
+    name: code-interpreter

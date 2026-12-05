@@ -77,24 +77,61 @@ All diagrams come from one editable file, [`docs/architecture.drawio`](docs/arch
 - A [region with Kata v2](https://learn.microsoft.com/azure/aks/use-pod-sandboxing?pivots=kata-vm-isolation-v2-preview), Kubernetes 1.35+ and Azure Linux node image `202611.13.0` or later.
 - Solution 2 also needs an Azure OpenAI deployment in Microsoft Foundry (about 100K TPM) and the `gh` CLI signed in.
 
-Every name, size and CIDR is in [`scripts/config.sh`](scripts/config.sh). Override any of them with environment variables, for example `LOCATION=uksouth RG=rg-kata-uks ./scripts/create-env.sh`.
+Every name, size and CIDR is in [`scripts/config.sh`](scripts/config.sh). Override any of them with environment variables, for example `LOCATION=uksouth RG=rg-kata-uks ./scripts/platform/create.sh`.
+
+Scripts are grouped by scope. Each solution has the same verbs and can be created and deleted independently of the other:
+
+| | `scripts/platform/` (shared) | `scripts/sandbox-studio/` (Solution 1) | `scripts/agent-workspaces/` (Solution 2) |
+|---|---|---|---|
+| **create** | `create.sh`: RG, VNet, AKS, Kata v2 pool, Agent Sandbox ext., then `install-pod-snapshot.sh` (storage, PE subnet, broker identity, Pod snapshot ext.) | `create.sh`: checks the platform, then `deploy.sh` | `create.sh`: `install-azure.sh` (Key Vault + PE, identity, roles) → `deploy.sh` → `set-github-token.sh` |
+| **deploy / update** | n/a | `deploy.sh`: storage config + policy, restore RBAC, template + warm pool, portal (`--render` prints the manifests) | `deploy.sh`: API key, AIO template + warm pool + pre-pull, snapshot policy, orchestrator (`--render`) |
+| **run** | n/a | `run.sh`: portal on http://localhost:8080 | `run.sh`: portal on http://localhost:8081 |
+| **status** | `status.sh` · `verify.sh` | `status.sh`: template, pool, sessions, claims, snapshots, portal | `status.sh`: pool, task workspaces, orchestrator, Key Vault, identity, Foundry deployment |
+| **reset** | n/a | `reset.sh`: deletes claims, sessions, triggers, snapshots | `reset.sh`: releases task workspaces, clears task history |
+| **delete** | `delete.sh`: whole resource group | `delete.sh`: namespace + its storage config (platform kept) | `delete.sh`: namespace + storage config; `--azure` also Key Vault, PE, identity, Foundry role |
+| **images** | n/a | `build-images.sh`: portal + session | `build-images.sh`: orchestrator (+ `--with-aio`) |
 
 ```bash
-# Platform (needed by both solutions)
-./scripts/create-env.sh                 # ~20 min, idempotent: RG, VNet, identity, AKS, Kata v2 pool, Agent Sandbox extension
-./scripts/verify-env.sh                 # runtime class, Kata v2 node label, Agent Sandbox APIs
+# Platform (needed by both solutions), ~25 min, idempotent
+./scripts/platform/create.sh
+./scripts/platform/verify.sh
 
 # Solution 1: Kata Sandbox Studio
-./scripts/install-pod-snapshot.sh       # ~5 min: storage + Private Endpoint, broker identity, Pod snapshot extension
-./scripts/deploy-demo.sh                # snapshot policy, restore RBAC, session template, warm pool, portal
-./scripts/portal.sh                     # http://localhost:8080
+./scripts/sandbox-studio/create.sh
+./scripts/sandbox-studio/run.sh               # http://localhost:8080
 
 # Solution 2: Agent Workspaces
-./scripts/install-agent-workspaces.sh   # Key Vault + Private Endpoint, orchestrator identity, roles, federated credential
-./scripts/deploy-agent-workspaces.sh    # AIO template, warm pool, image pre-pull, orchestrator portal
-./scripts/set-github-token.sh           # stores `gh auth token` in Key Vault
-./scripts/workspaces-portal.sh          # http://localhost:8081 (auto-reconnecting port-forward)
+./scripts/agent-workspaces/create.sh
+./scripts/agent-workspaces/run.sh             # http://localhost:8081 (auto-reconnecting port-forward)
 ```
+
+All delete scripts ask for confirmation (`-y` skips it). Deleting one solution never touches the other one or the platform.
+
+### Container images
+
+Each container has its own Dockerfile next to its code in `apps/<solution>/<container>/`:
+
+| Image | Dockerfile | Runs | Default deployment (no registry) |
+|---|---|---|---|
+| `sandbox-studio/portal` | [`apps/sandbox-studio/portal/Dockerfile`](apps/sandbox-studio/portal/Dockerfile) | Solution 1 portal (runc) | stock Azure Linux Python image + code from ConfigMap `sandbox-portal-app` |
+| `sandbox-studio/session` | [`apps/sandbox-studio/session/Dockerfile`](apps/sandbox-studio/session/Dockerfile) | code-interpreter session in every Kata VM | same base image, [`session_agent.py`](apps/sandbox-studio/session/session_agent.py) inlined into the SandboxTemplate (`python3 -c`) |
+| `agent-workspaces/orchestrator` | [`apps/agent-workspaces/orchestrator/Dockerfile`](apps/agent-workspaces/orchestrator/Dockerfile) | Solution 2 orchestrator + portal (runc) | stock Python image + code from ConfigMap `workspaces-portal-app` |
+| `agent-workspaces/aio-workspace` | [`apps/agent-workspaces/aio-workspace/Dockerfile`](apps/agent-workspaces/aio-workspace/Dockerfile) | AIO Sandbox workspace in every Kata VM | upstream `ghcr.io/agent-infra/sandbox:1.11.0` (pinned digest) |
+
+All Python images use the same pinned Azure Linux base, run as uid 65532 and work with a read-only root filesystem. The orchestrator image also installs the full public CA store. The AIO image is a thin layer over upstream: it adds agent-friendly git defaults and a global exclude list for test artifacts, and is the place for organisation tooling.
+
+The default mode needs no registry, so `deploy.sh` stays fast to iterate on. To run the built images instead:
+
+```bash
+./scripts/sandbox-studio/build-images.sh --local      # docker build only, to test the Dockerfiles
+./scripts/sandbox-studio/build-images.sh --deploy     # az acr build into ACR (created + AcrPull for the cluster), then deploy
+./scripts/agent-workspaces/build-images.sh --with-aio --deploy
+# or deploy explicit images:
+STUDIO_PORTAL_IMAGE=<acr>.azurecr.io/sandbox-studio/portal:<tag> STUDIO_SESSION_IMAGE=... ./scripts/sandbox-studio/deploy.sh
+WS_ORCHESTRATOR_IMAGE=... WS_IMAGE=... ./scripts/agent-workspaces/deploy.sh
+```
+
+In image mode the code ConfigMaps aren't mounted, and sessions run `/app/session_agent.py` from the image. Changing the session image changes the container identity, so snapshots taken before the switch can't be restored afterwards.
 
 ---
 
@@ -218,27 +255,29 @@ Details, including Kubernetes resources, configuration and token budgets, are in
 
 ## 6. Repository layout
 
-| Path | Purpose |
-|---|---|
-| **Shared** | |
-| `scripts/config.sh` | All names, sizes and CIDRs (override with environment variables) |
-| `scripts/create-env.sh` | Resource group, VNet, identity, AKS, Kata v2 pool, Agent Sandbox extension |
-| `scripts/verify-env.sh` | Checks the runtime class, Kata v2 nodes and Agent Sandbox APIs |
-| `scripts/destroy-env.sh` | Deletes the whole resource group |
-| `docs/architecture.drawio`, `docs/gen_architecture.py` | Architecture and flow diagrams (6 pages) and their generator |
-| `docs/img/logos/` | AIO Sandbox, Kata Containers, Agent Sandbox and GitHub logos used in the diagrams |
-| **Solution 1: Kata Sandbox Studio** | |
-| `scripts/install-pod-snapshot.sh` | Storage account, Private Endpoint and DNS, broker identity with federated credential, Pod snapshot extension |
-| `scripts/deploy-demo.sh` | Snapshot storage config and policy, restore RBAC, session template and warm pool, portal |
-| `scripts/portal.sh`, `scripts/reset-demo.sh` | Open the portal on http://localhost:8080; delete sessions, claims and snapshots (keeps the pool and portal) |
-| `k8s/demo/*.yaml`, `portal/` | Manifests (rendered with `envsubst`); portal `server.py` (Python stdlib) and `index.html` |
-| `docs/how-it-works.md`, `docs/portal-walkthrough.md`, `docs/snapshot-restore.drawio`, `docs/gen_drawio.py` | Explanations, sequence diagrams, screenshots |
-| **Solution 2: Agent Workspaces** | |
-| `scripts/install-agent-workspaces.sh` | Key Vault with Private Endpoint, orchestrator managed identity, roles, federated credential |
-| `scripts/deploy-agent-workspaces.sh` | AIO template, warm pool, pre-pull, CA bundle, orchestrator portal |
-| `scripts/set-github-token.sh`, `scripts/workspaces-portal.sh` | Store `gh auth token` in Key Vault (temporary role, removed afterwards); open the portal on http://localhost:8081 |
-| `k8s/workspaces/*.yaml`, `workspaces/` | Manifests; orchestrator `server.py` (Python stdlib: agent loop, GitHub client, VNC proxy) and `index.html` |
-| `docs/agent-workspaces.md` | Architecture, trust boundary, agent loop, screenshots |
+```
+scripts/
+  config.sh                      shared settings + helpers (override any value with environment variables)
+  platform/                      create · install-pod-snapshot · verify · status · delete
+  sandbox-studio/                create · deploy · run · status · reset · delete · build-images      (Solution 1)
+  agent-workspaces/              create · install-azure · deploy · set-github-token · run · status · reset · delete · build-images   (Solution 2)
+apps/
+  sandbox-studio/portal/         server.py · index.html · Dockerfile       portal (Python stdlib)
+  sandbox-studio/session/        session_agent.py · Dockerfile             code-interpreter session in each Kata VM
+  agent-workspaces/orchestrator/ server.py · index.html · Dockerfile       agent loop, GitHub client, VNC/VS Code proxy, UI
+  agent-workspaces/aio-workspace/ Dockerfile · gitignore-agent             AIO Sandbox workspace image (thin layer over upstream)
+k8s/
+  sandbox-studio/                10 storage + policy · 20 restore RBAC · 30 SandboxTemplate + warm pool · 40 portal
+  agent-workspaces/              10 AIO template + warm pool + pre-pull + snapshot policy · 20 orchestrator
+docs/
+  architecture.drawio · gen_architecture.py     6-page architecture and flow diagrams + generator
+  snapshot-restore.drawio · gen_drawio.py       snapshot / restore sequence diagrams + generator
+  how-it-works.md · portal-walkthrough.md       Solution 1 explanations and screenshots
+  agent-workspaces.md                           Solution 2 architecture, trust boundary, agent loop, screenshots
+  img/                                          rendered diagrams, screenshots, logos
+```
+
+Manifests in `k8s/` are templates rendered by the solution's `deploy.sh` (envsubst plus image-mode handling). Use `deploy.sh --render` to see the exact YAML.
 
 ## 7. Security notes
 
@@ -250,7 +289,7 @@ Details, including Kubernetes resources, configuration and token budgets, are in
 
 **Solution 1**
 - The snapshot broker uses **Workload Identity** with `Storage Blob Data Contributor` on a single storage account. Shared keys and public network access are disabled.
-- Restore authorization: the `agent-sandbox-controller` ServiceAccount gets the custom `restore` verb on all PodSnapshots in `sandbox-demo` only (`k8s/demo/20-restore-rbac.yaml`). As a result, anyone who can create Sandboxes in that namespace can restore any snapshot in it.
+- Restore authorization: the `agent-sandbox-controller` ServiceAccount gets the custom `restore` verb on all PodSnapshots in `sandbox-demo` only (`k8s/sandbox-studio/20-restore-rbac.yaml`). As a result, anyone who can create Sandboxes in that namespace can restore any snapshot in it.
 - Snapshots contain process memory, which may include secrets. Restrict access to the storage account.
 
 **Solution 2**
@@ -269,15 +308,17 @@ Details, including Kubernetes resources, configuration and token budgets, are in
 - Kata v2 does **not** connect disk-backed volumes (PVC, emptyDir without `medium: Memory`) to the VM: their contents are copied into guest RAM at start and writes never reach the real disk. See [docs/how-it-works.md](docs/how-it-works.md#5-what-about-disks).
 - Container identity must match exactly between the source and restore pods. Warm-pool pods are created without a ServiceAccount token, so templates set `automountServiceAccountToken: false`. Otherwise restore fails with `live container identity mismatch`.
 - `kubectl port-forward` doesn't work *into* Kata v2 pods. The portals reach sandboxes by pod IP from inside the cluster.
-- Kata v2 nodes need the `kubernetes.azure.com/kata-vm-isolation-v2=true` label. `create-env.sh` runs `az aks update` and, if needed, a node-image upgrade.
+- Kata v2 nodes need the `kubernetes.azure.com/kata-vm-isolation-v2=true` label. `scripts/platform/create.sh` runs `az aks update` and, if needed, a node-image upgrade.
 - The Azure Linux Python base image ships only a minimal CA set. The Solution 2 orchestrator mounts the Mozilla CA bundle (ConfigMap `ca-bundle`) to reach GitHub.
 
 ## 9. Clean up
 
 ```bash
-./scripts/reset-demo.sh                          # Solution 1: delete sessions, claims, snapshots
-kubectl delete namespace agent-workspaces        # Solution 2: remove workspaces and portal (Azure resources stay)
-./scripts/destroy-env.sh                         # everything: deletes the resource group
+./scripts/sandbox-studio/reset.sh                # Solution 1: delete sessions, claims, snapshots (keeps the solution)
+./scripts/sandbox-studio/delete.sh               # Solution 1: remove it (platform and Solution 2 untouched)
+./scripts/agent-workspaces/reset.sh              # Solution 2: release task workspaces, clear task history
+./scripts/agent-workspaces/delete.sh --azure     # Solution 2: remove it incl. Key Vault, PE, identity, Foundry role
+./scripts/platform/delete.sh                     # everything: deletes the resource group
 ```
 
 ## References

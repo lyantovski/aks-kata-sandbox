@@ -1,5 +1,5 @@
 # Agent workspaces: AIO Sandbox (browser + shell + files + VS Code + MCP) per agent task, in Kata v2 micro-VMs.
-# Rendered with envsubst: WS_NAMESPACE WS_IMAGE KATA_POOL_NAME WS_WARM_POOL_REPLICAS
+# Rendered by scripts/agent-workspaces/deploy.sh: WS_NAMESPACE WS_IMAGE KATA_POOL_NAME WS_WARM_POOL_REPLICAS STORAGE_ACCOUNT STORAGE_CONTAINER
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -91,14 +91,25 @@ spec:
   sandboxTemplateRef:
     name: aio-workspace
 ---
-# Optional: hibernate / resume browser workspaces with Pod snapshot (same storage as the code-interpreter demo).
+# Optional: hibernate / resume browser workspaces with Pod snapshot (shared platform storage account, own prefix).
+apiVersion: podsnapshot.aks.azure.com/v1alpha1
+kind: PodSnapshotStorageConfig
+metadata:
+  name: agent-workspaces-storage
+spec:
+  snapshotStorageConfig:
+    azureBlob:
+      account: ${STORAGE_ACCOUNT}
+      container: ${STORAGE_CONTAINER}
+      prefix: ${WS_NAMESPACE}
+---
 apiVersion: podsnapshot.aks.azure.com/v1alpha1
 kind: PodSnapshotPolicy
 metadata:
   name: aio-workspace-policy
   namespace: ${WS_NAMESPACE}
 spec:
-  storageConfigName: code-interpreter-storage
+  storageConfigName: agent-workspaces-storage
   selector:
     matchLabels:
       app: aio-workspace

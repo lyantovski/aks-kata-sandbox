@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# Installs the Pod snapshot cluster extension (Kata v2 runtime, Azure Blob backend).
+# Platform: Pod snapshot cluster extension (Kata v2 runtime, Azure Blob backend), used by both solutions.
+# Creates the snapshot storage account, the Private Endpoint subnet kata-snet-pe (also used by Solution 2's
+# Key Vault), the broker identity and the extension. Called by ./create.sh; idempotent.
 # Docs: https://learn.microsoft.com/azure/aks/pod-snapshot-cluster-extension?pivots=sandbox-kata
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source=config.sh
-source "$SCRIPT_DIR/config.sh"
+# shellcheck source=../config.sh
+source "$SCRIPT_DIR/../config.sh"
 
-log() { printf '\n\033[1;36m==> %s\033[0m\n' "$*"; }
 
 SUBSCRIPTION_ID=$(az account show --query id -o tsv)
 TENANT_ID=$(az account show --query tenantId -o tsv)

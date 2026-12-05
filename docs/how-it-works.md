@@ -10,7 +10,7 @@ Both extensions are **AKS cluster extensions**. `az k8s-extension create` asks A
 
 ### Agent Sandbox (`--extension-type Microsoft.AgentSandbox`)
 
-`create-env.sh` installs it with no configuration settings.
+`scripts/platform/create.sh` installs it with no configuration settings.
 
 | Kind | Name | Purpose |
 |---|---|---|
@@ -29,7 +29,7 @@ Agent Sandbox doesn't provide isolation itself. Isolation comes from `runtimeCla
 
 ### Pod snapshot (`--extension-type Microsoft.PodSnapshot`)
 
-`install-pod-snapshot.sh` first prepares Azure:
+`scripts/platform/install-pod-snapshot.sh` (run by `scripts/platform/create.sh`; the extension is shared by both solutions) first prepares Azure:
 
 | Azure resource | Why |
 |---|---|
@@ -58,7 +58,7 @@ It then installs the extension with these settings: `broker.storageAccount`, `az
 | CRD | `podsnapshots` | The resulting snapshot: source identity, VM SKU, blob location, Ready |
 | CRD | `podsnapshotnodeoperations` (internal group) | Work items the manager assigns to a specific node's worker (snapshot or stage). Don't edit them |
 
-`deploy-demo.sh` then creates the demo configuration:
+`scripts/sandbox-studio/deploy.sh` then creates the demo configuration:
 
 - a `PodSnapshotStorageConfig` and a `PodSnapshotPolicy` (selector `app=code-interpreter`, manual trigger, `postCheckpoint: resume`);
 - a Role with the `restore` verb, bound to `agent-sandbox-controller`;
@@ -94,7 +94,7 @@ If authorization or identity checks fail, the pod is rejected. If staging fails,
 
 AI agents (coding assistants, data-analysis agents) often need a **safe place to run code they generate**: an isolated, stateful environment per user or task. OpenAI's code interpreter and Azure Container Apps dynamic sessions are examples. The demo simulates exactly that environment.
 
-**What runs in every session pod.** It is the same image and the same program for every session: `python3 -c <script>` from `k8s/demo/30-code-interpreter-template.yaml`.
+**What runs in every session pod.** It is the same image and the same program for every session: `python3 -c <script>`, where the script is [`apps/sandbox-studio/session/session_agent.py`](../apps/sandbox-studio/session/session_agent.py) inlined into `k8s/sandbox-studio/30-code-interpreter-template.yaml` by `deploy.sh` (or baked into the session image, see its [Dockerfile](../apps/sandbox-studio/session/Dockerfile)).
 
 | Part | What it does | Why it matters for snapshot/restore |
 |---|---|---|

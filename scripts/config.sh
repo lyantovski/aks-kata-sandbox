@@ -1,5 +1,10 @@
 #!/usr/bin/env bash
-# Shared configuration. Override any value by exporting it before running the scripts.
+# Shared configuration and helpers for all scripts. Override any value by exporting it before running a script.
+#
+# Layout:
+#   scripts/platform/          AKS + Kata v2 + Agent Sandbox + Pod snapshot (shared)   create | install-pod-snapshot | verify | status | delete
+#   scripts/sandbox-studio/    Solution 1 (code-interpreter, warm pool, snapshot/restore) create | deploy | run | status | reset | delete | build-images
+#   scripts/agent-workspaces/  Solution 2 (browser & coding agents in AIO Sandbox)      create | install-azure | deploy | set-github-token | run | status | reset | delete | build-images
 
 # Kata VM Isolation v2 (preview) regions:
 # westcentralus, eastasia, uksouth, centralus, australiaeast, brazilsouth, canadacentral,
@@ -55,6 +60,13 @@
 : "${FOUNDRY_DEPLOYMENT:=kata-gpt-4-1}"
 : "${GITHUB_REPO:=lyantovski/aks-store-demo}"
 
+# Container images built from the Dockerfiles in apps/ (scripts/*/build-images.sh -> ACR).
+# Empty = default "no registry" mode: stock Python image (WORKLOAD_IMAGE) + code mounted from ConfigMaps.
+: "${ACR_NAME:=}"                      # default derived from subscription id (acrkata<sub>)
+: "${STUDIO_PORTAL_IMAGE:=}"           # e.g. <acr>.azurecr.io/sandbox-studio/portal:<tag>
+: "${STUDIO_SESSION_IMAGE:=}"          # e.g. <acr>.azurecr.io/sandbox-studio/session:<tag>
+: "${WS_ORCHESTRATOR_IMAGE:=}"         # e.g. <acr>.azurecr.io/agent-workspaces/orchestrator:<tag>
+
 : "${TAGS:=environment=dev project=aks-kata-sandbox owner=lyantovski managed-by=azcli}"
 
 # Prevent Git Bash on Windows from rewriting /subscriptions/... resource IDs
@@ -77,7 +89,73 @@ export LOCATION RG VNET SUBNET VNET_V4 SUBNET_V4 IDENTITY_NAME CLUSTER_NAME \
   POD_SNAPSHOT_EXT_NAME STORAGE_ACCOUNT STORAGE_CONTAINER PE_SUBNET PE_SUBNET_V4 BROKER_IDENTITY \
   DEMO_NAMESPACE WORKLOAD_IMAGE WARM_POOL_REPLICAS PORTAL_LOCAL_PORT \
   WS_NAMESPACE WS_IMAGE WS_IDENTITY WS_KEYVAULT WS_WARM_POOL_REPLICAS WS_PORTAL_LOCAL_PORT \
-  FOUNDRY_ACCOUNT FOUNDRY_RG FOUNDRY_DEPLOYMENT GITHUB_REPO
+  FOUNDRY_ACCOUNT FOUNDRY_RG FOUNDRY_DEPLOYMENT GITHUB_REPO \
+  ACR_NAME STUDIO_PORTAL_IMAGE STUDIO_SESSION_IMAGE WS_ORCHESTRATOR_IMAGE
+
+# ---------- shared helpers ----------
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+log() { printf '\n\033[1;36m==> %s\033[0m\n' "$*"; }
+warn() { printf '\033[1;33m%s\033[0m\n' "$*"; }
+
+# confirm "question" [args...] - skipped when -y/--yes is among the args
+confirm() {
+  local q="$1"; shift
+  for a in "$@"; do [[ "$a" == "-y" || "$a" == "--yes" ]] && return 0; done
+  read -r -p "$q [y/N] " ans
+  [[ "$ans" =~ ^[Yy]$ ]] || { echo "aborted"; exit 1; }
+}
+
+aks_credentials() { az aks get-credentials -g "$RG" -n "$CLUSTER_NAME" --overwrite-existing -o none; }
+
+# fails with a hint when the platform (cluster + Pod snapshot extension) is missing
+require_platform() {
+  az aks show -g "$RG" -n "$CLUSTER_NAME" -o none 2>/dev/null || {
+    echo "Cluster $CLUSTER_NAME not found - run ./scripts/platform/create.sh first"; exit 1; }
+  aks_credentials
+  kubectl get crd podsnapshotpolicies.podsnapshot.aks.azure.com >/dev/null 2>&1 || {
+    echo "Pod snapshot extension missing - run ./scripts/platform/install-pod-snapshot.sh"; exit 1; }
+}
+
+resolve_acr() {
+  if [[ -z "$ACR_NAME" ]]; then
+    local sub
+    sub=$(az account show --query id -o tsv)
+    ACR_NAME="acrkata${sub//-/}"
+    ACR_NAME="${ACR_NAME:0:24}"
+  fi
+  export ACR_NAME
+}
+
+# Creates the registry if needed and lets the cluster's kubelet identity pull from it (AcrPull).
+ensure_acr() {
+  resolve_acr
+  if ! az acr show -n "$ACR_NAME" -o none 2>/dev/null; then
+    log "Creating Azure Container Registry $ACR_NAME (Basic, admin user disabled)"
+    az acr create -g "$RG" -n "$ACR_NAME" -l "$LOCATION" --sku Basic --admin-enabled false --tags $TAGS -o none
+  fi
+  local acr_id kubelet
+  acr_id=$(az acr show -n "$ACR_NAME" --query id -o tsv)
+  kubelet=$(az aks show -g "$RG" -n "$CLUSTER_NAME" --query identityProfile.kubeletidentity.objectId -o tsv)
+  if [[ -z "$(az role assignment list --scope "$acr_id" --assignee "$kubelet" --role AcrPull --query '[].id' -o tsv)" ]]; then
+    log "Granting AcrPull on $ACR_NAME to the cluster kubelet identity"
+    az role assignment create --assignee-object-id "$kubelet" --assignee-principal-type ServicePrincipal \
+      --role AcrPull --scope "$acr_id" -o none
+  fi
+}
+
+# build_image <context dir> <repository>  -> prints the full image reference
+#   default: az acr build (cloud build, no local Docker needed); BUILD_LOCAL=1: docker build only (no push)
+build_image() {
+  local ctx="$1" repo="$2" tag
+  tag="${IMAGE_TAG:-$(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || date +%Y%m%d%H%M)}"
+  if [[ "${BUILD_LOCAL:-0}" == "1" ]]; then
+    (cd "$ctx" && docker build -q -t "$repo:$tag" . >&2)
+    echo "$repo:$tag"
+  else
+    (cd "$ctx" && az acr build -r "$ACR_NAME" -t "$repo:$tag" --platform linux/amd64 . -o none >&2)
+    echo "${ACR_NAME}.azurecr.io/$repo:$tag"
+  fi
+}
 
 resolve_keyvault() {
   if [[ -z "$WS_KEYVAULT" ]]; then

@@ -1,7 +1,8 @@
 # Sandbox portal: web UI + API that manages Sandboxes, warm pool claims, snapshots and restores.
 # Runs on the standard runc runtime (it is the control plane of the demo, not an untrusted workload).
-# Exposed as ClusterIP only - access it with scripts/portal.sh (kubectl port-forward).
-# Rendered with envsubst: DEMO_NAMESPACE WORKLOAD_IMAGE KATA_POOL_NAME
+# Exposed as ClusterIP only - access it with scripts/sandbox-studio/run.sh (kubectl port-forward).
+# Code: apps/sandbox-studio/portal (mounted from a ConfigMap on the stock Python image, or baked into STUDIO_PORTAL_IMAGE;
+# lines tagged app-code-configmap are dropped in image mode). Rendered by scripts/sandbox-studio/deploy.sh.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -115,7 +116,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: portal
-          image: ${WORKLOAD_IMAGE}
+          image: ${PORTAL_IMAGE}
           command: ["python3", "-u", "/app/server.py"]
           env:
             - name: DEMO_NAMESPACE
@@ -146,15 +147,11 @@ spec:
             capabilities:
               drop: ["ALL"]
           volumeMounts:
-            - name: app
-              mountPath: /app
-              readOnly: true
+            - {name: app, mountPath: /app, readOnly: true}  # app-code-configmap
             - name: tmp
               mountPath: /tmp
       volumes:
-        - name: app
-          configMap:
-            name: sandbox-portal-app
+        - {name: app, configMap: {name: sandbox-portal-app}}  # app-code-configmap
         - name: tmp
           emptyDir: {}
 ---

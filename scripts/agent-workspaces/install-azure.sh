@@ -1,17 +1,16 @@
 #!/usr/bin/env bash
-# Azure side of the "Agent workspaces" solution (AIO sandbox for browser / coding agents):
+# Solution 2 - Agent Workspaces: Azure resources of the solution (idempotent; ./delete.sh --azure removes them):
 #   * Key Vault (RBAC) reachable only through a Private Endpoint in kata-snet-pe
 #   * user-assigned identity for the orchestrator (Workload Identity, federated to its ServiceAccount)
 #     - Cognitive Services OpenAI User on the Foundry account (no API keys)
 #     - Key Vault Secrets User on the vault (reads the GitHub token)
-# Requires create-env.sh (cluster, VNet, OIDC) and install-pod-snapshot.sh (kata-snet-pe subnet).
+# Requires the platform: ./scripts/platform/create.sh (cluster, VNet, OIDC issuer, kata-snet-pe subnet).
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source=config.sh
-source "$SCRIPT_DIR/config.sh"
+# shellcheck source=../config.sh
+source "$SCRIPT_DIR/../config.sh"
 
-log() { printf '\n\033[1;36m==> %s\033[0m\n' "$*"; }
 resolve_keyvault
 
 log "Key Vault $WS_KEYVAULT (RBAC, private access only)"

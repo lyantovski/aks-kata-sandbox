@@ -1,1 +1,8 @@
 *.sh text eol=lf
+# Container build inputs and manifests must stay LF (Linux images, ConfigMaps, inlined session code)
+Dockerfile text eol=lf
+.dockerignore text eol=lf
+*.py text eol=lf
+*.html text eol=lf
+*.yaml text eol=lf
+apps/**/gitignore-agent text eol=lf

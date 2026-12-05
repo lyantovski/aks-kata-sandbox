@@ -1,0 +1,12 @@
+# Global git excludes for agent workspaces: build and test artifacts never end up in agent pull requests.
+node_modules/
+.tap/
+.nyc_output/
+coverage/
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+target/
+dist/
+.DS_Store

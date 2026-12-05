@@ -51,11 +51,14 @@ The model never gets credentials. A prompt-injected page or repository can, at w
 ## Deploy
 
 ```bash
-./scripts/install-agent-workspaces.sh   # Key Vault + PE + DNS, managed identity, roles, federated credential
-./scripts/deploy-agent-workspaces.sh    # namespace, AIO template + warm pool, orchestrator portal
-./scripts/set-github-token.sh           # stores `gh auth token` in Key Vault (temporary Secrets Officer role, removed after)
-./scripts/workspaces-portal.sh          # http://localhost:8081 (auto-reconnecting port-forward)
+./scripts/agent-workspaces/create.sh          # = install-azure.sh + deploy.sh + set-github-token.sh
+./scripts/agent-workspaces/run.sh             # http://localhost:8081 (auto-reconnecting port-forward)
+./scripts/agent-workspaces/status.sh          # pool, task workspaces, orchestrator, Azure dependencies
+./scripts/agent-workspaces/reset.sh           # release all task workspaces, clear task history
+./scripts/agent-workspaces/delete.sh --azure  # remove the solution incl. Key Vault, PE, identity, Foundry role
 ```
+
+The individual steps: `install-azure.sh` creates Key Vault + PE + DNS, the managed identity, roles and the federated credential. `deploy.sh` creates the namespace, AIO template, warm pool and orchestrator; re-run it after code changes. `set-github-token.sh` stores `gh auth token` in Key Vault, using a temporary Secrets Officer role that it removes afterwards. Container images are in `apps/agent-workspaces/{orchestrator,aio-workspace}/Dockerfile`. By default the orchestrator code is mounted from a ConfigMap; `build-images.sh` builds the images into ACR (see the [README](../README.md#container-images)).
 
 Configuration lives in `scripts/config.sh`: `FOUNDRY_*` (account, resource group, deployment), `GITHUB_REPO`, and `WS_*` (namespace, image, pool size, port). The Foundry deployment needs enough TPM. A browser task uses about 50–110K prompt tokens, so this demo raised `kata-gpt-4-1` to 100K TPM.
 
@@ -116,7 +119,7 @@ After review, **Release** deletes the claim and the pipeline ends with *workspac
 
 ![Released](img/workspaces/12-coding-released.png)
 
-## How the agent loop works (`workspaces/server.py`)
+## How the agent loop works ([`apps/agent-workspaces/orchestrator/server.py`](../apps/agent-workspaces/orchestrator/server.py))
 
 1. `claim_workspace` creates the SandboxClaim, waits for the Sandbox to be Ready, and reads the pod IP. Kata v2 pods can't be reached with `kubectl port-forward`, so everything goes through the pod IP from inside the cluster.
 2. `run_agent` calls Azure OpenAI chat completions with tools, using an Entra ID token from the federated Workload Identity token. Each tool call becomes an AIO API call, for example `/v1/browser/page/navigate`, `/v1/browser/page/markdown`, `/v1/shell/exec` or `/v1/file/str_replace_editor`.
@@ -133,6 +136,6 @@ After review, **Release** deletes the claim and the pipeline ends with *workspac
 
 - **Snapshots**: restored pods that set resource limits can't be snapshotted again, and the AIO template sets limits (4Gi). A workspace can therefore be hibernated and restored **once**. The policy and RBAC are deployed, but the portal doesn't expose hibernate for workspaces.
 - **Disks**: as in solution 1, Kata v2 copies disk-backed volumes into guest RAM, so the cloned repo lives in the VM's memory. That's fine for disposable per-request workspaces. Push results out (as the PR does) before the VM is deleted.
-- **`kubectl port-forward`** to the portal can drop when a long-lived VNC or VS Code websocket closes abruptly. `workspaces-portal.sh` reconnects automatically.
+- **`kubectl port-forward`** to the portal can drop when a long-lived VNC or VS Code websocket closes abruptly. `scripts/agent-workspaces/run.sh` reconnects automatically.
 - Task history is in memory. Restarting the portal forgets tasks and releases their workspaces.
 - Image size: about 3.4 GB compressed. Keep the pre-pull DaemonSet so new Kata nodes are ready before the first claim.

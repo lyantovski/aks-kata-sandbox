@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Stores the GitHub token (default: `gh auth token`, or $GITHUB_TOKEN) in the workspaces Key Vault.
+# Solution 2 - Agent Workspaces: stores the GitHub token (default: `gh auth token`, or $GITHUB_TOKEN) in Key Vault.
 # The vault only allows private-endpoint access, so the write is done from inside the cluster by the
 # orchestrator pod (Workload Identity) with a temporary "Key Vault Secrets Officer" role that is removed
 # afterwards. The token is piped through stdin - never printed, never stored in Kubernetes.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source=config.sh
-source "$SCRIPT_DIR/config.sh"
+# shellcheck source=../config.sh
+source "$SCRIPT_DIR/../config.sh"
 resolve_keyvault
 
 KV_ID=$(az keyvault show -n "$WS_KEYVAULT" --query id -o tsv)

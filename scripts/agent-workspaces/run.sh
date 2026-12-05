@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Opens the Agent Workspaces portal on http://localhost:$WS_PORTAL_LOCAL_PORT (kubectl port-forward).
+# Solution 2 - Agent Workspaces: opens the portal on http://localhost:$WS_PORTAL_LOCAL_PORT (kubectl port-forward).
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source=config.sh
-source "$SCRIPT_DIR/config.sh"
+# shellcheck source=../config.sh
+source "$SCRIPT_DIR/../config.sh"
 echo "Agent Workspaces portal: http://localhost:$WS_PORTAL_LOCAL_PORT  (Ctrl+C to stop)"
 # kubectl port-forward can drop when long-lived websockets (VNC / VS Code) close abruptly - reconnect automatically.
 trap 'exit 0' INT TERM

@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Creates an AKS cluster with a Kata VM Isolation v2 (preview) node pool and the
-# Agent Sandbox cluster extension.
+# Platform (shared by both solutions), ~25 min, idempotent:
+#   resource group, VNet, cluster identity, AKS with a Kata VM Isolation v2 (preview) node pool,
+#   Agent Sandbox cluster extension, then Pod snapshot extension (install-pod-snapshot.sh: Blob storage,
+#   Private Endpoint subnet kata-snet-pe, broker identity). SKIP_POD_SNAPSHOT=1 skips the last part.
 #
 # Docs:
 #   https://learn.microsoft.com/azure/aks/use-pod-sandboxing?pivots=kata-vm-isolation-v2-preview
@@ -8,10 +10,8 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source=config.sh
-source "$SCRIPT_DIR/config.sh"
-
-log() { printf '\n\033[1;36m==> %s\033[0m\n' "$*"; }
+# shellcheck source=../config.sh
+source "$SCRIPT_DIR/../config.sh"
 
 # ---------- Prerequisites ----------
 log "Registering KataVMIsolationV2Preview feature (if needed)"
@@ -140,4 +140,11 @@ az k8s-extension show -g "$RG" --cluster-name "$CLUSTER_NAME" --cluster-type man
 log "Fetching kubeconfig"
 az aks get-credentials -g "$RG" -n "$CLUSTER_NAME" --overwrite-existing
 
-log "Done. Run scripts/verify-env.sh to validate the environment."
+# ---------- Pod snapshot extension (shared by both solutions) ----------
+if [[ "${SKIP_POD_SNAPSHOT:-0}" != "1" ]]; then
+  "$SCRIPT_DIR/install-pod-snapshot.sh"
+fi
+
+log "Platform ready. Validate: ./scripts/platform/verify.sh   Then deploy a solution:"
+echo "  ./scripts/sandbox-studio/create.sh      # Solution 1 - code-interpreter, warm pool, snapshot/restore"
+echo "  ./scripts/agent-workspaces/create.sh    # Solution 2 - browser & coding agents (AIO Sandbox)"

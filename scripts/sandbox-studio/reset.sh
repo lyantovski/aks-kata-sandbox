@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# Resets the demo to a clean state (keeps the template, warm pool, policy and portal).
+# Solution 1 - Kata Sandbox Studio: back to a clean state - deletes claims, cold-start/restored sessions,
+# snapshot triggers and snapshots. Keeps the template, warm pool, policy and portal.
 # Order follows the docs: consumers first, then triggers, then snapshots (finalizers clean Blob data).
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source=config.sh
-source "$SCRIPT_DIR/config.sh"
+# shellcheck source=../config.sh
+source "$SCRIPT_DIR/../config.sh"
 NS="$DEMO_NAMESPACE"
+aks_credentials
 
 echo "== Releasing claims"
 kubectl -n "$NS" delete sandboxclaims --all --cascade=foreground --wait=true --timeout=5m
