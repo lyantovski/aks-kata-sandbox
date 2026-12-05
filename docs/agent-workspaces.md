@@ -15,6 +15,16 @@ Example result: [lyantovski/aks-store-demo#10](https://github.com/lyantovski/aks
 
 Editable source: page **4 - Agent Workspaces** in [`architecture.drawio`](architecture.drawio). Regenerate it with `python docs/gen_architecture.py docs/architecture.drawio`.
 
+### Browser / computer-use agent flow
+
+![Browser agent flow](img/flow-browser-agent.png)
+
+### Coding agent flow (one sandbox per request)
+
+![Coding agent flow](img/flow-coding-agent.png)
+
+Both flows are pages 5 and 6 of the same draw.io file. The [README](../README.md#solution-2-agent-workspaces) explains each phase.
+
 ### Trust boundary
 
 | | Orchestrator (`workspaces-portal`, runc) | Workspace (AIO in a Kata v2 micro-VM) |

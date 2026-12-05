@@ -2,9 +2,9 @@
 
 Usage: python docs/gen_architecture.py docs/architecture.drawio
 Pages: 1 Layers (API / control plane / data path / runtime / Azure), 2 Azure deployment, 3 Lifecycles,
-4 Agent Workspaces (solution 2).
+4 Agent Workspaces (solution 2), 5 Browser agent flow, 6 Coding agent flow.
 Logos (embedded as data URIs): docs/img/logos/agent-sandbox.svg (kubernetes-sigs/agent-sandbox),
-docs/img/logos/kata.svg (Kata Containers), docs/img/logos/github.svg (GitHub mark). Azure / Kubernetes icons come from the draw.io libraries.
+docs/img/logos/kata.svg (Kata Containers), docs/img/logos/github.svg (GitHub mark), docs/img/logos/aio-*.png (agent-infra/sandbox). Azure / Kubernetes icons come from the draw.io libraries.
 """
 import base64
 import html
@@ -24,10 +24,13 @@ GREEN, RED, PURPLE, AMBER, BLUE, GREY = "#16a34a", "#dc2626", "#7c3aed", "#d9770
 
 def logo(name):
     with open(os.path.join(HERE, "img", "logos", name), "rb") as f:
-        return "data:image/svg+xml," + base64.b64encode(f.read()).decode()
+        mime = "image/png" if name.endswith(".png") else "image/svg+xml"
+        # draw.io style strings use ';' as separator, so the data URI must not contain one
+        return f"data:{mime}," + base64.b64encode(f.read()).decode()
 
 
 AS_LOGO, KATA_LOGO = logo("agent-sandbox.svg"), logo("kata.svg")
+AIO_ICON, AIO_LOGO = logo("aio-icon-sm.png"), logo("aio-logo-sm.png")
 
 
 def k8s_style(icon):
@@ -105,6 +108,15 @@ class Page:
         points = ('<Array as="points">' + "".join(f'<mxPoint x="{px}" y="{py}"/>' for px, py in pts) + "</Array>") if pts else ""
         self.cells.append(f'<mxCell id="{i}" value="{html.escape(label)}" style="{st}" edge="1" parent="1" source="{a}" target="{b}">'
                           f'<mxGeometry relative="1" as="geometry">{points}</mxGeometry></mxCell>')
+
+    def arrow(self, x1, y1, x2, y2, label="", color="#111827", dashed=False, width=2, fs=11, end="block"):
+        """Free-standing straight arrow (sequence-diagram message) with the label just above the line."""
+        i = self._id()
+        st = (f"html=1;endArrow={end};endFill=1;strokeColor={color};strokeWidth={width};fontSize={fs};fontColor={color};"
+              f"labelBackgroundColor=#ffffff;{FONT}" + ("dashed=1;" if dashed else ""))
+        self.cells.append(f'<mxCell id="{i}" value="{html.escape(html.escape(label, quote=False))}" style="{st}" edge="1" parent="1">'
+                          f'<mxGeometry relative="1" as="geometry"><mxPoint x="{x1}" y="{y1}" as="sourcePoint"/>'
+                          f'<mxPoint x="{x2}" y="{y2}" as="targetPoint"/><mxPoint y="-10" as="offset"/></mxGeometry></mxCell>')
 
     def xml(self, pid):
         return (f'<diagram id="{pid}" name="{html.escape(self.name)}"><mxGraphModel dx="{self.w}" dy="{self.h}" grid="1" gridSize="10" '
@@ -286,9 +298,10 @@ GH_LOGO = logo("github.svg")
 def workspaces():
     p = Page("4 - Agent Workspaces", 1900, 1080)
     p.text(20, 8, 1400, 40, "Solution 2 · Agent Workspaces: browser & coding agents in AIO Sandbox micro-VMs", fs=24, color="#111827", bold=True)
-    p.icon(img_style(AZ + "containers/Kubernetes_Services.svg"), 1510, 8, 44, 40)
-    p.icon(img_style(KATA_LOGO), 1570, 12, 150, 36)
-    p.icon(img_style(AS_LOGO), 1740, 2, 80, 52)
+    p.icon(img_style(AZ + "containers/Kubernetes_Services.svg"), 1530, 8, 44, 40)
+    p.icon(img_style(KATA_LOGO), 1585, 12, 130, 32)
+    p.icon(img_style(AS_LOGO), 1725, 2, 70, 46)
+    p.icon(img_style(AIO_ICON), 1810, 2, 50, 50)
 
     # left column
     lap = p.card(20, 230, 230, 100, "Laptop", "browser → portal<br>port-forward :8081", img_style(AZ + "general/Dev_Console.svg"))
@@ -321,9 +334,9 @@ def workspaces():
 
     # Kata micro-VMs
     vms = p.group(340, 510, 920, 290, "Kata v2 micro-VMs · AIO Sandbox (one per task)", GREEN, k8s_style("pod"))
-    warm = p.card(360, 555, 135, 120, "warm", "pre-booted<br>aio-pool", k8s_style("pod"), POD_FILL, POD_STROKE, fs=13, dashed=True)
-    bro = p.card(525, 555, 300, 120, "Browser workspace", "Chromium · VNC desktop<br>VS Code · MCP · :8080 API<br>kept for follow-up or released", k8s_style("pod"), POD_FILL, POD_STROKE, fs=14)
-    cod = p.card(840, 555, 300, 120, "Coding workspace", "git clone · edit · npm test<br>no credentials inside<br>deleted right after the PR", k8s_style("pod"), POD_FILL, POD_STROKE, fs=14)
+    warm = p.card(360, 555, 135, 120, "warm", "pre-booted<br>aio-pool", img_style(AIO_ICON), "#fff7ed", POD_STROKE, fs=13, dashed=True)
+    bro = p.card(525, 555, 300, 120, "Browser workspace", "Chromium · VNC desktop<br>VS Code · MCP · :8080 API<br>kept for follow-up or released", img_style(AIO_ICON), "#fff7ed", POD_STROKE, fs=14)
+    cod = p.card(840, 555, 300, 120, "Coding workspace", "git clone · edit · npm test<br>no credentials inside<br>deleted right after the PR", img_style(AIO_ICON), "#fff7ed", POD_STROKE, fs=14)
     p.text(360, 690, 600, 24, "<b>Coding task: one sandbox per request</b>", fs=13, color=GREEN)
     steps = ["SandboxClaim ≈0.6 s", "public git clone", "LLM ⇄ AIO API: edit + run tests", "collect diff", "orchestrator opens PR", "claim deleted → VM gone"]
     prev = None
@@ -366,7 +379,204 @@ def workspaces():
     return p
 
 
-pages = [layers(), deployment(), lifecycles(), workspaces()]
+# ======================================================================== pages 5-6: sequence flows
+def sequence(name, title, cols, steps, cards):
+    """cols: (title, subtitle, [icon styles], fill, stroke). steps: ('phase', label, sub, color) | ('msg', a, b, text, color[, kind])
+    | ('note', col, text, color[, width]) | ('loop', text) | ('endloop',)."""
+    W, LEFT = 1900, 250
+    colw = (W - 20 - LEFT) / len(cols)
+    cx = [LEFT + colw * (i + 0.5) for i in range(len(cols))]
+    p = Page(name, W, 100)
+    p.text(20, 8, 1500, 40, title, fs=24, color="#111827", bold=True)
+    p.icon(img_style(AZ + "containers/Kubernetes_Services.svg"), 1530, 8, 44, 40)
+    p.icon(img_style(KATA_LOGO), 1585, 12, 130, 32)
+    p.icon(img_style(AS_LOGO), 1725, 2, 70, 46)
+    p.icon(img_style(AIO_ICON), 1810, 2, 50, 50)
+
+    # --- layout pass
+    y, phases, loops, items = 222, [], [], []
+    for s in steps:
+        k = s[0]
+        if k == "phase":
+            if phases:
+                phases[-1][1] = y + 14
+            y += 22
+            phases.append([y, None, s[1], s[2], s[3]])
+            y += 6
+        elif k == "msg":
+            y += 38
+            items.append(("msg", y) + s[1:])
+        elif k == "note":
+            y += 14
+            items.append(("note", y) + s[1:])
+            y += 40
+        elif k == "loop":
+            y += 12
+            loops.append([y, None, s[1]])
+            y += 18
+        elif k == "endloop":
+            y += 22
+            loops[-1][1] = y
+            y += 4
+    phases[-1][1] = y + 24
+    end = y + 30
+
+    # --- draw: phase bands, loop frames, lifelines, headers, messages
+    for y0, y1, label, sub, color in phases:
+        p.raw(f"rounded=0;html=1;fillColor={color};strokeColor=none;opacity=35;", 20, y0, W - 40, y1 - y0)
+        p.raw(f"rounded=1;arcSize=6;html=1;fillColor=#ffffff;strokeColor={BAND_STROKE};", 28, y0 + 8, LEFT - 48, min(96, y1 - y0 - 16))
+        p.text(36, y0 + 14, LEFT - 64, 90, f"<b>{label}</b><br><span style='color:#4b5563'>{sub}</span>", fs=13, color="#111827")
+    for y0, y1, label in loops:
+        p.raw("rounded=0;html=1;fillColor=none;strokeColor=#6b7280;dashed=1;strokeWidth=1.5;", LEFT + 6, y0, W - LEFT - 40, y1 - y0)
+        p.raw("shape=card;size=10;html=1;fillColor=#f3f4f6;strokeColor=#6b7280;fontSize=11;fontStyle=1;align=left;spacingLeft=6;",
+              LEFT + 6, y0, 300, 20, html.escape(label))
+    for x in cx:
+        p.raw("html=1;strokeColor=#9ca3af;dashed=1;strokeWidth=1.5;endArrow=none;shape=line;direction=south;", x - 1, 205, 2, end - 205)
+    for i, (t, sub, icons, fill, stroke) in enumerate(cols):
+        x0 = cx[i] - colw / 2 + 10
+        p.raw(f"rounded=1;arcSize=8;html=1;fillColor={fill};strokeColor={stroke};strokeWidth=1.5;", x0, 70, colw - 20, 135)
+        sizes = [ic if isinstance(ic, tuple) else (ic, 44) for ic in icons]
+        ix = cx[i] - (sum(w for _, w in sizes) + 8 * (len(sizes) - 1)) / 2
+        for st, w in sizes:
+            p.icon(st, ix, 80, w, 44)
+            ix += w + 8
+        p.text(x0 + 4, 128, colw - 28, 74, f"<b>{t}</b><br><span style='font-size:11px;color:#374151'>{sub}</span>", fs=13, color="#111827", align="center")
+    for it in items:
+        if it[0] == "msg":
+            _, yy, a, b, text, color, *rest = it
+            reply = bool(rest and rest[0] == "reply")
+            x1 = cx[a] + (6 if b > a else -6)
+            x2 = cx[b] + (-6 if b > a else 6)
+            p.arrow(x1, yy, x2, yy, text, color, dashed=reply, width=1.5 if reply else 2, end="open" if reply else "block")
+        else:
+            _, yy, col, text, color, *rest = it
+            w = rest[0] if rest else 300
+            x0 = min(max(cx[col] - w / 2, LEFT + 10), W - 30 - w)
+            p.raw(f"rounded=1;arcSize=12;html=1;fillColor=#ffffff;strokeColor={color};strokeWidth=1.5;whiteSpace=wrap;fontSize=11;fontColor=#111827;",
+                  x0, yy, w, 34, html.escape(text, quote=False))
+
+    # --- explanation cards
+    cw = (W - 40 - 20 * (len(cards) - 1)) / len(cards)
+    for i, (t, body) in enumerate(cards):
+        x0 = 20 + i * (cw + 20)
+        p.raw(f"rounded=1;arcSize=4;html=1;fillColor=#f9fafb;strokeColor=#d1d5db;", x0, end + 20, cw, 115)
+        p.text(x0 + 12, end + 28, cw - 24, 160, f"<b style='font-size:14px'>{t}</b><br>{body}", fs=12, color="#111827")
+    p.h = end + 150
+    return p
+
+
+USER = ("User · portal UI", "browser on the laptop<br>port-forward :8081", [img_style(AZ + "general/Dev_Console.svg")], "#f3f4f6", "#9ca3af")
+ORCH = ("Orchestrator", "workspaces-portal (runc)<br>agent loop · holds credentials", [k8s_style("deploy")], CARD_FILL, CARD_STROKE)
+K8S = ("Kubernetes API + Agent Sandbox", "SandboxClaim → warm pool<br>agent-sandbox-controller",
+       [img_style(AZ + "containers/Kubernetes_Services.svg"), img_style(AS_LOGO)], "#ede9fe", "#c4b5fd")
+AIO = ("AIO Sandbox workspace", "Kata v2 micro-VM · own kernel<br>API :8080 + X-AIO-API-Key", [img_style(AIO_ICON), (img_style(KATA_LOGO), 120)], "#fff7ed", POD_STROKE)
+ENTRA = ("Microsoft Entra ID", "Workload Identity<br>federated credential", [img_style(AZ + "identity/Azure_Active_Directory.svg")], "#e0f2fe", "#7dd3fc")
+AOAI = ("Azure OpenAI in Foundry", "kata-gpt-4-1 (gpt-4.1)<br>chat completions + tools", [img_style(AZ + "ai_machine_learning/Azure_OpenAI.svg")], "#e0f2fe", "#7dd3fc")
+WEB = ("Internet", "web sites the agent<br>browses", [img_style(AZ + "general/Browser.svg")], "#f3f4f6", "#9ca3af")
+KV = ("Key Vault", "github-token<br>via Private Endpoint", [img_style(AZ + "security/Key_Vaults.svg")], "#fee2e2", "#fca5a5")
+GH = ("GitHub", "lyantovski/aks-store-demo<br>REST API", [img_style(GH_LOGO)], "#dcfce7", "#86efac")
+
+PH_CLAIM, PH_LOOP, PH_OUT, PH_PREP, PH_PR, PH_END = "#fef3c7", "#dbeafe", "#dcfce7", "#ffedd5", "#fce7f3", "#e5e7eb"
+
+
+def browser_flow():
+    U, O, K, A, E, L, I = range(7)
+    steps = [
+        ("phase", "A · Claim a workspace", "≈0.6 s from the warm pool", PH_CLAIM),
+        ("msg", U, O, "1  POST /api/tasks {kind: browser, prompt, keep_workspace}", "#111827"),
+        ("msg", O, K, "2  create SandboxClaim bro-…", AMBER),
+        ("note", K, "warmPoolRef: aio-pool · shutdownPolicy: Delete · shutdownTime: now + 60 min (safety TTL)", AMBER, 380),
+        ("note", K, "controller binds an already-running warm Sandbox: the Kata VM is booted and AIO is up, so nothing waits for a boot", PURPLE, 380),
+        ("msg", K, O, "3  Sandbox Ready + pod IP", AMBER, "reply"),
+        ("msg", O, A, "4  GET /v1/sandbox  (X-AIO-API-Key)", BLUE),
+        ("msg", A, O, "ready", BLUE, "reply"),
+        ("phase", "B · Agent loop", "≤25 tool calls<br>420 s time budget", PH_LOOP),
+        ("msg", O, E, "5  projected SA token → Entra access token (cached)", PURPLE),
+        ("msg", E, O, "token for cognitiveservices.azure.com", PURPLE, "reply"),
+        ("loop", "loop · until the model calls finish()"),
+        ("msg", O, L, "6  chat completions: system prompt + task + browser tools + newest screenshot", PURPLE),
+        ("msg", L, O, "7  tool_call: navigate · read_page · find_text · get_elements · click · fill · press_key · scroll · screenshot", PURPLE, "reply"),
+        ("msg", O, A, "8  /v1/browser/page/*  (pod IP, API key)", BLUE),
+        ("note", A, "Chromium inside the micro-VM performs the action (visible live on the VNC desktop)", BLUE, 330),
+        ("msg", A, I, "9  HTTPS page load", GREY),
+        ("msg", I, A, "HTML", GREY, "reply"),
+        ("msg", A, O, "10  result: markdown slice · indexed elements · JPEG screenshot", BLUE, "reply"),
+        ("note", O, "context control: older results truncated · only newest image kept · same call 3× → hint · budget → forced finish", BLUE, 400),
+        ("msg", O, U, "11  live step + screenshot (UI polls /api/tasks/{id})", "#111827", "reply"),
+        ("endloop",),
+        ("phase", "C · Answer and hand-off", "keep the workspace<br>or release it", PH_OUT),
+        ("msg", L, O, "12  finish(answer with cited URLs)", PURPLE, "reply"),
+        ("msg", O, U, "13  answer · steps · token usage", "#111827", "reply"),
+        ("msg", U, O, "14  Live VNC / VS Code:  /s/<sandbox>/vnc · /code-server", "#111827"),
+        ("msg", O, A, "15  reverse proxy HTTP + WebSocket (key injected)", BLUE),
+        ("msg", U, O, "16  Release workspace (automatic if keep is off or the task failed)", "#111827"),
+        ("msg", O, K, "17  delete SandboxClaim", AMBER),
+        ("note", K, "Sandbox and pod deleted → Kata VM destroyed · warm pool already holds the next VM", AMBER, 380),
+    ]
+    cards = [
+        ("What the user sees", "Browser agent tab: live screenshot from the VM after every step, the tool-call log, the final answer with sources, timings and token usage. "
+                               "Buttons open Live VNC and VS Code of the same micro-VM."),
+        ("Why it is safe", "The model only ever talks to the orchestrator. The VM has no ServiceAccount token, no Azure identity and no GitHub token, so a "
+                           "prompt-injected page can at most misuse its own disposable browser."),
+        ("Why it is fast", "Warm pool: the claim adopts a VM that already booted Chromium, so the first navigate runs ≈1 s after the request. "
+                           "The pre-pull DaemonSet keeps the 3.4 GB image on every Kata node."),
+        ("Why it is cheap", "Context control keeps a task at 50–110K prompt tokens instead of ~850K: paginated read_page, find_text, filtered "
+                            "get_elements, a single screenshot in context and a loop guard."),
+    ]
+    return sequence("5 - Browser agent flow", "Browser / computer-use agent: end-to-end flow", [USER, ORCH, K8S, AIO, ENTRA, AOAI, WEB], steps, cards)
+
+
+def coding_flow():
+    U, O, K, A, L, V, G = range(7)
+    steps = [
+        ("phase", "A · Claim a workspace", "≈0.6 s from the warm pool", PH_CLAIM),
+        ("msg", U, O, "1  POST /api/tasks {kind: coding, prompt}", "#111827"),
+        ("msg", O, K, "2  create SandboxClaim cod-…", AMBER),
+        ("note", K, "binds a pre-booted AIO Sandbox from aio-pool · shutdownTime now + 60 min", AMBER, 380),
+        ("msg", K, O, "3  Sandbox Ready + pod IP", AMBER, "reply"),
+        ("phase", "B · Prepare the repo", "≈3 s", PH_PREP),
+        ("msg", O, A, "4  /v1/shell/exec: git clone --depth 1 …/aks-store-demo", BLUE),
+        ("msg", A, G, "5  public HTTPS clone, no credentials", GREY),
+        ("msg", G, A, "repository", GREY, "reply"),
+        ("note", A, ".tap/ coverage/ node_modules/ … added to .git/info/exclude", BLUE, 330),
+        ("msg", A, O, "6  base commit SHA", BLUE, "reply"),
+        ("phase", "C · Agent loop", "≤30 tool calls<br>900 s time budget", PH_LOOP),
+        ("note", O, "Entra token for Azure OpenAI via Workload Identity (cached)", PURPLE, 330),
+        ("loop", "loop · until the model calls finish()"),
+        ("msg", O, L, "7  chat completions: system prompt + task + coding tools", PURPLE),
+        ("msg", L, O, "8  tool_call: run_shell · read_file · write_file · str_replace", PURPLE, "reply"),
+        ("msg", O, A, "9  /v1/shell/exec · /v1/file/*", BLUE),
+        ("note", A, "inside the VM: ls · grep · edit routes/version.js · add test · npm ci && npm test", BLUE, 360),
+        ("msg", A, O, "10  output + exit code (e.g. 12/12 tests pass)", BLUE, "reply"),
+        ("msg", O, U, "11  live steps", "#111827", "reply"),
+        ("endloop",),
+        ("msg", L, O, "12  finish(pr_title, pr_body)", PURPLE, "reply"),
+        ("phase", "D · Publish the pull request", "done by the orchestrator,<br>not by the sandbox", PH_PR),
+        ("msg", O, A, "13  git add -A · status · read changed files · git diff", BLUE),
+        ("msg", A, O, "changed files + diff", BLUE, "reply"),
+        ("msg", O, V, "14  GET secret github-token (Entra token, Private Endpoint)", RED),
+        ("msg", V, O, "token: stays in the orchestrator, never sent to the VM", RED, "reply"),
+        ("msg", O, G, "15  Git Data API: blobs → tree → commit (parent = base SHA) → ref agent/<task> → POST /pulls", GREEN),
+        ("msg", G, O, "16  PR #N URL", GREEN, "reply"),
+        ("phase", "E · Tear down", "one sandbox per request", PH_END),
+        ("msg", O, K, "17  delete SandboxClaim", AMBER),
+        ("note", K, "Sandbox + pod deleted → Kata VM and its in-RAM repo copy destroyed · warm pool refills", AMBER, 380),
+        ("msg", O, U, "18  PR link · diff · pipeline claim → clone → agent + tests → PR → deleted", "#111827", "reply"),
+    ]
+    cards = [
+        ("What the user sees", "Coding agent tab: pipeline badges, the PR link (for example aks-store-demo#10), the full diff, the agent's summary "
+                               "and every shell command with its output."),
+        ("Credential split", "The sandbox clones a public repo and runs untrusted code and tests. Only the orchestrator reads the GitHub token "
+                             "(Key Vault over a Private Endpoint) and pushes the diff through the GitHub REST API."),
+        ("One sandbox per request", "Each task gets a fresh micro-VM with a clean clone. The claim is deleted right after the PR, and if the "
+                                    "orchestrator dies, shutdownTime deletes it after 60 min. Orphaned claims are released on restart."),
+        ("Real result", "The orchestrator commits on top of the cloned base SHA to branch agent/&lt;task&gt; and opens the PR, so reviewers see "
+                        "only the agent's change. Test artifacts are excluded via .git/info/exclude."),
+    ]
+    return sequence("6 - Coding agent flow", "Coding agent (one sandbox per request): end-to-end flow", [USER, ORCH, K8S, AIO, AOAI, KV, GH], steps, cards)
+
+
+pages = [layers(), deployment(), lifecycles(), workspaces(), browser_flow(), coding_flow()]
 with open(OUT, "w", encoding="utf-8", newline="\n") as f:
     f.write('<mxfile host="app.diagrams.net" type="device">' + "".join(pg.xml(f"arch{i}") for i, pg in enumerate(pages)) + "</mxfile>\n")
 print("wrote", OUT)
